@@ -52,6 +52,7 @@ import de.documan.service.Filters.Applied;
 import de.documan.service.Filters.Facet;
 import de.documan.service.QueryParams;
 import de.documan.service.SearchService;
+import de.documan.service.ai.ReviewService;
 import de.documan.web.Fmt;
 import jakarta.annotation.security.PermitAll;
 
@@ -101,12 +102,15 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
     private final AiRepository ai;
     private final WorkerRequestRepository requests;
     private Set<Long> analysing = Set.of();
+    private Set<Long> reviewing = Set.of();
+    private final ReviewService review;
     private ComboBox<String> bulkValue;
     private Select<Action> bulkAction;
 
     public DocumentsView(DocumentRepository documents, DocumentService service, MasterRepository master,
             Filters filters, SearchService search, ActivityRepository activities, Fmt fmt, AiRepository ai,
-            WorkerRequestRepository requests) {
+            WorkerRequestRepository requests, ReviewService review) {
+        this.review = review;
         this.ai = ai;
         this.requests = requests;
         this.documents = documents;
@@ -242,6 +246,7 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
             docs.addClassName("as-list");
         }
         analysing = ai.analysing(list.stream().map(Document::id).toList());
+        reviewing = review.open(list.stream().map(Document::id).toList());
         list.forEach(document -> docs.add(card(document)));
         add(docs);
 
@@ -368,17 +373,21 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
         });
         boxes.add(box);
         Div check = Ui.div("doc-check", box);
-        card.add(check, cardLink(document, fmt, analysing.contains(document.id())));
+        card.add(check, cardLink(document, fmt, analysing.contains(document.id()),
+                reviewing.contains(document.id())));
         return card;
     }
 
     /** Vorschaubild, Titel, Absender, Datum und Tags eines Dokuments, verlinkt auf seine Seite. */
     static Anchor cardLink(Document document, Fmt fmt) {
-        return cardLink(document, fmt, false);
+        return cardLink(document, fmt, false, false);
     }
 
-    /** Wie cardLink, mit analysing zeigt die Karte, dass die KI-Analyse noch läuft oder wartet. */
-    static Anchor cardLink(Document document, Fmt fmt, boolean analysing) {
+    /**
+     * Wie cardLink, mit analysing zeigt die Karte, dass die KI-Analyse noch läuft oder wartet, mit reviewing, dass
+     * eine Prüfung der Zuordnung aussteht.
+     */
+    static Anchor cardLink(Document document, Fmt fmt, boolean analysing, boolean reviewing) {
         Div sheet = Ui.div("doc-sheet");
         if (document.hasThumbnail()) {
             Image thumbnail = new Image("dokumente/" + document.id() + "/bild?v=" + document.version(), "");
@@ -393,7 +402,9 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
         if (!document.isFinished()) {
             sheet.add(Ui.span("doc-badge waiting", document.status().label()));
         }
-        if (analysing) {
+        if (reviewing) {
+            sheet.add(Ui.span("doc-badge review", "Prüfung"));
+        } else if (analysing) {
             sheet.add(Ui.span("doc-badge waiting", "KI-Analyse"));
         }
         if (document.isDone() && document.inbox()) {
@@ -461,6 +472,7 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
                         false),
                 new Action("add_tag", "Tag hinzufügen", "Tag", true, true),
                 new Action("remove_tag", "Tag entfernen", "Tag", true, true),
+                new Action("review", "Zuordnung von der KI prüfen lassen", "", false, false),
                 new Action("reprocess", "Erneut verarbeiten", "", false, false),
                 new Action("accept", "Fehlgeschlagene als Dokument übernehmen", "", false, false)));
         if (admin) {
@@ -577,6 +589,15 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
                 Ui.success(filed + " Dokument(e) abgelegt.");
             }
             case "reprocess" -> Ui.info(documents.requeue(array) + " Dokument(e) werden erneut verarbeitet.");
+            case "review" -> {
+                int requested = review.request(ids, username);
+                Ui.info(requested + " Dokument(e) werden im Hintergrund geprüft. Die Vorschläge bestätigen Sie je "
+                        + "Dokument, gesammelt unter „Prüfung offen“.");
+                selected.clear();
+                MainLayout.current().ifPresent(MainLayout::refreshNow);
+                UI.getCurrent().navigate("dokumente", QueryParameters.of("view", "review"));
+                return;
+            }
             case "correspondent" -> {
                 service.setCorrespondent(ids, value);
                 activities.record(username, ActivityKind.EDITED, count);

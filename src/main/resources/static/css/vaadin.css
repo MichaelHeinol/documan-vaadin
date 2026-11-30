@@ -140,3 +140,15 @@ button.look-choice.selected { border-color: var(--accent); box-shadow: 0 0 0 1px
 
 /* Auswahl mehrerer Werte als Kästchengruppe, etwa Wochentage */
 vaadin-checkbox-group.tag-group::part(group-field) { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+/* Tags: Das Suchfeld sitzt randlos im Feld mit den Chips, wie in der Java-Fassung. */
+.tag-box vaadin-combo-box.tag-entry { flex: 1 1 160px; min-width: 140px; padding: 0; --vaadin-input-field-background: transparent; }
+.tag-box vaadin-combo-box.tag-entry::part(input-field) { background: transparent; border: 0; box-shadow: none; }
+.tag-box vaadin-combo-box.tag-entry::part(input-field)::after { display: none; }
+.tag-option { display: inline-flex; align-items: center; }
+
+/* Prüfung: angehakte Vorschläge hervorheben, die Kästchen sind Vaadin-Elemente. */
+.review-change vaadin-checkbox { grid-row: span 2; }
+.review-change:has(vaadin-checkbox[checked]) { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.review h2 > span:last-child { margin-left: 2px; }
+.review-button .ai-badge { margin: 0; }

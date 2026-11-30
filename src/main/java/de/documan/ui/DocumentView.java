@@ -13,14 +13,21 @@ import java.util.stream.Stream;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.HasValue;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
-import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.html.DescriptionList;
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.html.H1;
+import com.vaadin.flow.component.html.H2;
+import com.vaadin.flow.component.html.ListItem;
+import com.vaadin.flow.component.html.NativeButton;
+import com.vaadin.flow.component.html.NativeLabel;
+import com.vaadin.flow.component.html.OrderedList;
+import com.vaadin.flow.component.html.UnorderedList;
 import com.vaadin.flow.component.html.IFrame;
 import com.vaadin.flow.component.html.Image;
 import com.vaadin.flow.component.html.Pre;
@@ -29,6 +36,7 @@ import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
+import com.vaadin.flow.data.renderer.ComponentRenderer;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.HasDynamicTitle;
@@ -42,9 +50,11 @@ import de.documan.repo.ActivityRepository;
 import de.documan.repo.AiRepository;
 import de.documan.repo.DocumentRepository;
 import de.documan.repo.MasterRepository;
+import de.documan.repo.ReviewRepository;
 import de.documan.service.CategoryPaths;
 import de.documan.service.DocumentService;
 import de.documan.service.Filters;
+import de.documan.service.ai.ReviewService;
 import de.documan.web.Fmt;
 import jakarta.annotation.security.PermitAll;
 
@@ -73,15 +83,22 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
     private ComboBox<String> documentType;
     private ComboBox<String> category;
     private DatePicker date;
-    private MultiSelectComboBox<MasterItem> tags;
-    private TextField newTags;
+    private final List<MasterItem> chosenTags = new ArrayList<>();
+    private final List<String> newTagNames = new ArrayList<>();
+    private List<MasterItem> allTags = List.of();
+    private Set<Long> aiTagIds = Set.of();
+    private Div tagChips;
+    private ComboBox<MasterItem> tagEntry;
     private ComboBox<String> addedBy;
     private TextArea notes;
     private final AiRepository ai;
     private AiRepository.Analysis analysis = AiRepository.Analysis.NONE;
+    private final ReviewService review;
+    private ReviewRepository.State reviewState = ReviewRepository.State.NONE;
 
     public DocumentView(DocumentRepository documents, DocumentService service, MasterRepository master,
-            Filters filters, ActivityRepository activities, Fmt fmt, AiRepository ai) {
+            Filters filters, ActivityRepository activities, Fmt fmt, AiRepository ai, ReviewService review) {
+        this.review = review;
         this.ai = ai;
         this.documents = documents;
         this.service = service;
@@ -121,8 +138,10 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
     @Override
     public void refresh() {
         documents.find(document.id()).ifPresentOrElse(fresh -> {
+            // Der Ablageort zählt mit: Zieht die Datei um, ändert sich am Dokument sonst nichts Sichtbares.
             if (fresh.version() != document.version() || fresh.status() != document.status()
-                    || ai.analysis(fresh.id()) != analysis) {
+                    || !fresh.original().equals(document.original())
+                    || ai.analysis(fresh.id()) != analysis || review.state(fresh.id()) != reviewState) {
                 document = fresh;
                 render();
             }
@@ -184,7 +203,17 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
                     + "automatisch. Bis dahin lassen sich die Angaben nicht bearbeiten.")));
         }
         analysis = ai.analysis(document.id());
-        if (analysis == AiRepository.Analysis.RUNNING) {
+        reviewState = review.state(document.id());
+        if (reviewState == ReviewRepository.State.RUNNING) {
+            side.add(Ui.div("status-note ai-note", new Span("Prüfung läuft: Die KI sieht sich die Zuordnung gerade an. "
+                    + "Die Vorschläge erscheinen hier, sobald sie fertig ist.")));
+        } else if (reviewState == ReviewRepository.State.WAITING) {
+            side.add(Ui.div("status-note", new Span("Prüfung angefordert: Die KI sieht sich die Zuordnung bald an. "
+                    + "Die Vorschläge erscheinen hier von selbst, geändert wird nur, was Sie bestätigen.")));
+        }
+        review.result(document).ifPresent(result -> side.add(reviewSection(result)));
+        // Während einer Prüfung meldet auch die KI-Analyse dieses Dokument, deren Hinweis steht dann schon da.
+        if (analysis == AiRepository.Analysis.RUNNING && reviewState != ReviewRepository.State.RUNNING) {
             side.add(Ui.div("status-note ai-note", new Span("KI-Analyse läuft: Das Sprachmodell ergänzt gerade fehlende "
                     + "Angaben. Die Seite zeigt sie, sobald es fertig ist.")));
         } else if (analysis == AiRepository.Analysis.WAITING) {
@@ -208,7 +237,6 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         Long typeCategory = document.documentTypeId() == null ? null
                 : master.categoryOf(document.documentTypeId()).orElse(null);
         String typeCategoryPath = paths.label(typeCategory);
-        String categoryPath = paths.label(document.categoryId());
 
         title = new TextField("Titel");
         title.setMaxLength(MAX_TITLE_LENGTH);
@@ -221,20 +249,13 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
                 paths.label(document.ownCategoryId()));
         category.setPlaceholder(typeCategoryPath.isEmpty() ? "Keine" : "Wie Dokumenttyp: " + typeCategoryPath);
         category.setHelperText("Stufen mit / trennen, etwa Finanzen / Bank. Neue Stufen werden angelegt, leer gilt die "
-                + "Kategorie des Dokumenttyps." + (categoryPath.isEmpty() ? "" : " Abgelegt unter " + categoryPath + "."));
+                + "Kategorie des Dokumenttyps.");
 
         date = Dates.picker("Dokumentdatum");
         date.setValue(document.documentDate());
 
-        tags = new MultiSelectComboBox<>("Tags");
-        List<MasterItem> allTags = master.all(MasterKind.TAG);
-        tags.setItems(allTags);
-        tags.setItemLabelGenerator(MasterItem::name);
-        tags.select(allTags.stream().filter(tag -> document.tags().stream().anyMatch(own -> own.id() == tag.id()))
-                .toList());
-        newTags = new TextField("Neue Tags");
-        newTags.setPlaceholder("kommagetrennt");
-        newTags.setMaxLength(500);
+        aiTagIds = ai.aiTagIds(document.id());
+        Div tagField = tagField();
 
         addedBy = freeText("Eingespielt von", filters.knownAdders(), document.addedBy());
         addedBy.setPlaceholder("Unbekannt");
@@ -245,8 +266,7 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         composeTitle();
         Div aiNote = markAiFields();
 
-        List<HasValue<?, ?>> fields = List.of(title, correspondent, documentType, category, date, tags, newTags,
-                addedBy, notes);
+        List<HasValue<?, ?>> fields = List.of(title, correspondent, documentType, category, date, addedBy, notes);
         fields.forEach(field -> field.addValueChangeListener(change -> {
             if (change.isFromClient()) {
                 edited = true;
@@ -262,11 +282,27 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         } else {
             actions.add(Ui.primary("Speichern", () -> save("")));
         }
+        if (document.isDone() && (reviewState == ReviewRepository.State.NONE
+                || reviewState == ReviewRepository.State.CHECKED)) {
+            Button check = Ui.secondary("Zuordnung prüfen", this::requestReview);
+            check.addClassName("review-button");
+            check.setPrefixComponent(Ui.span("ai-badge", "KI"));
+            check.setTooltipText("Die KI prüft Kategorisierung und Speicherort noch einmal. Geändert wird nur, was Sie "
+                    + "bestätigen.");
+            actions.add(check);
+        }
         Div form = Ui.div("form-stack", field(title), Ui.div("form-row", field(correspondent), field(documentType)),
-                field(category), field(date), field(tags), field(newTags), field(addedBy), field(notes), actions);
+                field(category));
+        if (document.isFinished() && !document.original().isEmpty()) {
+            form.add(Ui.div("field", Ui.span("field-label", "Speicherort"), locationTree(ReviewService.location(document)),
+                    Ui.paragraph("help", "Ordner aus der Kategorie, Dateiname aus Absendername, Dokumenttyp und "
+                            + "Datum. Nach dem Speichern zieht die Datei bei Bedarf um.")));
+        }
+        form.add(field(date), tagField, field(addedBy), field(notes), actions);
         if (!document.isFinished()) {
             // Während der (erneuten) Verarbeitung bleiben die Angaben, wie sie sind.
             fields.forEach(field -> field.setReadOnly(true));
+            tagEntry.setReadOnly(true);
             actions.setEnabled(false);
         }
         if (aiNote != null) {
@@ -325,10 +361,6 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         if (fields.contains(AiRepository.DATE)) {
             date.setPrefixComponent(aiBadge());
         }
-        if (!tagIds.isEmpty()) {
-            tags.setHelperText("Von der KI gesetzt: " + String.join(", ", document.tags().stream()
-                    .filter(tag -> tagIds.contains(tag.id())).map(MasterItem::name).toList()));
-        }
         if (fields.isEmpty() && tagIds.isEmpty()) {
             return null;
         }
@@ -337,6 +369,271 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         note.add(new Span("Die mit "), aiBadge(), new Span(" markierten Angaben hat die KI-Zuordnung gesetzt. "
                 + "Mit dem Speichern bestätigen Sie sie."));
         return new Div(note);
+    }
+
+    // Tags: gewählte als Chips, darunter ein Feld, das unter den vorhandenen sucht oder einen neuen anlegt.
+
+    private Div tagField() {
+        allTags = master.all(MasterKind.TAG);
+        chosenTags.clear();
+        newTagNames.clear();
+        allTags.stream().filter(tag -> document.tags().stream().anyMatch(own -> own.id() == tag.id()))
+                .forEach(chosenTags::add);
+        Span label = Ui.span("field-label", "Tags");
+        label.setId("tags-label");
+        if (!aiTagIds.isEmpty()) {
+            Span badge = aiBadge();
+            badge.getElement().setAttribute("title", "Markierte Tags hat die KI gesetzt");
+            label.add(badge);
+        }
+        tagChips = Ui.div("tag-chips");
+        tagEntry = new ComboBox<>();
+        tagEntry.addClassName("tag-entry");
+        tagEntry.setPlaceholder("Tag suchen oder neu anlegen …");
+        tagEntry.setAriaLabel("Tag hinzufügen");
+        tagEntry.setItemLabelGenerator(MasterItem::name);
+        tagEntry.setRenderer(new ComponentRenderer<>(tag -> {
+            Span dot = Ui.span("dot", "");
+            dot.getStyle().set("--c", tag.color());
+            Span option = new Span(dot, new Span(tag.name()));
+            option.setClassName("tag-option");
+            return option;
+        }));
+        tagEntry.setAllowCustomValue(true);
+        tagEntry.addValueChangeListener(change -> {
+            if (change.getValue() != null) {
+                addTag(change.getValue());
+            }
+        });
+        tagEntry.addCustomValueSetListener(custom -> addNewTag(custom.getDetail()));
+        Div box = Ui.div("tag-box", tagChips, tagEntry);
+        box.getElement().setAttribute("role", "group");
+        box.getElement().setAttribute("aria-labelledby", "tags-label");
+        renderTags();
+        return Ui.div("field", label, box);
+    }
+
+    private void renderTags() {
+        tagChips.removeAll();
+        for (MasterItem tag : chosenTags) {
+            tagChips.add(chip(tag.name(), tag.color(), aiTagIds.contains(tag.id()) ? "KI" : "", () -> {
+                chosenTags.remove(tag);
+                tagsChanged();
+            }));
+        }
+        for (String name : newTagNames) {
+            tagChips.add(chip(name, null, "neu", () -> {
+                newTagNames.remove(name);
+                tagsChanged();
+            }));
+        }
+        tagEntry.setItems(allTags.stream().filter(tag -> !chosenTags.contains(tag)).toList());
+    }
+
+    private Span chip(String name, String color, String badge, Runnable remove) {
+        Span dot = Ui.span("dot", "");
+        Span chip = new Span(dot, new Span(name));
+        chip.setClassName("tag-chip");
+        if (color != null) {
+            chip.getStyle().set("--c", color);
+        }
+        if (badge.equals("KI")) {
+            Span ai = aiBadge();
+            chip.add(ai);
+        } else if (!badge.isEmpty()) {
+            chip.add(Ui.span("tag-new", badge));
+        }
+        NativeButton button = new NativeButton("", click -> remove.run());
+        button.setClassName("tag-remove");
+        button.add(Ui.icon("close"));
+        button.getElement().setAttribute("aria-label", "Tag „" + name + "“ entfernen");
+        button.setEnabled(document.isFinished());
+        chip.add(button);
+        return chip;
+    }
+
+    private void tagsChanged() {
+        edited = true;
+        renderTags();
+    }
+
+    private void addTag(MasterItem tag) {
+        if (!chosenTags.contains(tag)) {
+            chosenTags.add(tag);
+        }
+        tagEntry.clear();
+        tagsChanged();
+        tagEntry.focus();
+    }
+
+    /**
+     * Ein getippter Name ohne gewählten Vorschlag. Wie in der Java-Fassung nimmt Enter den ersten passenden Tag,
+     * zuerst die, die so anfangen. Passt keiner, entsteht ein neuer, angelegt beim Speichern.
+     */
+    private void addNewTag(String typed) {
+        String name = typed == null ? "" : typed.replace(",", " ").strip();
+        if (name.isEmpty()) {
+            return;
+        }
+        String wanted = name.toLowerCase(java.util.Locale.GERMAN);
+        Optional<MasterItem> known = allTags.stream().filter(tag -> tag.name().equalsIgnoreCase(name)).findFirst()
+                .or(() -> allTags.stream().filter(tag -> !chosenTags.contains(tag))
+                        .filter(tag -> tag.name().toLowerCase(java.util.Locale.GERMAN).contains(wanted))
+                        .min(java.util.Comparator.comparing((MasterItem tag) ->
+                                !tag.name().toLowerCase(java.util.Locale.GERMAN).startsWith(wanted))
+                                .thenComparing(MasterItem::name, String.CASE_INSENSITIVE_ORDER)));
+        if (known.isPresent()) {
+            addTag(known.get());
+            return;
+        }
+        if (newTagNames.stream().noneMatch(other -> other.equalsIgnoreCase(name))) {
+            newTagNames.add(name);
+        }
+        tagEntry.clear();
+        tagsChanged();
+        tagEntry.focus();
+    }
+
+    // Prüfung der Zuordnung
+
+    private void requestReview() {
+        if (review.request(List.of(document.id()), username) > 0) {
+            Ui.info("Die KI prüft die Zuordnung im Hintergrund. Die Vorschläge erscheinen hier, geändert wird erst, "
+                    + "was Sie bestätigen.");
+        } else {
+            Ui.warning("Geprüft werden nur fertig verarbeitete Dokumente.");
+        }
+        reload(document.id());
+        MainLayout.current().ifPresent(MainLayout::refreshNow);
+    }
+
+    private Section reviewSection(ReviewService.Result result) {
+        Section section = new Section();
+        section.setClassName("review");
+        H2 heading = new H2();
+        heading.add(Ui.span("ai-badge", "KI"), new Span("Ergebnis der Prüfung"));
+        section.add(heading);
+        if (!result.note().isEmpty()) {
+            section.add(Ui.paragraph("help", result.note()));
+        }
+        if (result.isEmpty()) {
+            section.add(new Paragraph("Die Zuordnung passt: Die KI schlägt keine Änderung vor."),
+                    Ui.div("form-actions", Ui.secondary("Ausblenden", () -> decide(false, false, List.of(), List.of()))));
+            return section;
+        }
+        section.add(Ui.paragraph("review-lead", "Haken Sie an, was übernommen werden soll. Alles andere bleibt, wie es "
+                + "ist."));
+        Map<String, Checkbox> fieldBoxes = new java.util.LinkedHashMap<>();
+        Map<Long, Checkbox> tagBoxes = new java.util.LinkedHashMap<>();
+        UnorderedList list = new UnorderedList();
+        list.setClassName("review-list");
+        for (ReviewService.Change change : result.changes()) {
+            Checkbox box = new Checkbox();
+            fieldBoxes.put(change.field(), box);
+            Span arrow = new Span(Ui.icon("arrow-left", "icon review-arrow"));
+            list.add(reviewRow(box, change.label(), Ui.span("review-before", change.before()), arrow,
+                    Ui.span("review-after", change.after())));
+        }
+        for (ReviewService.TagChange proposal : result.tags()) {
+            Checkbox box = new Checkbox();
+            tagBoxes.put(proposal.tag().id(), box);
+            Span tag = new Span(Ui.span("dot", ""), new Span(proposal.tag().name()));
+            tag.setClassName("tag-chip");
+            tag.getStyle().set("--c", proposal.tag().color());
+            list.add(reviewRow(box, "Tag ergänzen", tag));
+        }
+        Div planned = Ui.div("review-location", Ui.span("field-label", "Speicherort mit Ihrer Auswahl"),
+                locationTree(result.unchanged()));
+        Runnable update = () -> {
+            List<String> chosen = fieldBoxes.entrySet().stream().filter(entry -> entry.getValue().getValue())
+                    .map(Map.Entry::getKey).toList();
+            planned.removeAll();
+            planned.add(Ui.span("field-label", "Speicherort mit Ihrer Auswahl"), locationTree(result.location(chosen)));
+            planned.setClassName("moved", !chosen.isEmpty());
+        };
+        List<Checkbox> boxes = Stream.concat(fieldBoxes.values().stream(), tagBoxes.values().stream()).toList();
+        boxes.forEach(box -> box.addValueChangeListener(change -> {
+            edited = true;
+            update.run();
+        }));
+        Button all = Ui.button("Alle anhaken", () -> { });
+        all.addClickListener(click -> {
+            boolean check = boxes.stream().anyMatch(box -> !box.getValue());
+            boxes.forEach(box -> box.setValue(check));
+            all.setText(check ? "Keine anhaken" : "Alle anhaken");
+        });
+        section.add(list, Ui.div("review-select", all), Ui.div("review-locations",
+                Ui.div("review-location", Ui.span("field-label", "Speicherort bisher"), locationTree(result.current())),
+                planned));
+
+        java.util.function.Consumer<Boolean> apply = next -> decide(true, next,
+                fieldBoxes.entrySet().stream().filter(entry -> entry.getValue().getValue()).map(Map.Entry::getKey)
+                        .toList(),
+                tagBoxes.entrySet().stream().filter(entry -> entry.getValue().getValue()).map(Map.Entry::getKey)
+                        .toList());
+        Div actions = Ui.div("form-actions", Ui.primary("Ausgewählte übernehmen", () -> apply.accept(false)));
+        if (review.nextWithProposals(document.id()).isPresent()) {
+            actions.add(Ui.secondary("Übernehmen und weiter", () -> apply.accept(true)));
+        }
+        actions.add(Ui.secondary("Alle verwerfen", () -> decide(false, false, List.of(), List.of())));
+        section.add(actions);
+        return section;
+    }
+
+    private static ListItem reviewRow(Checkbox box, String what, Component... values) {
+        Span valuesBox = new Span(values);
+        valuesBox.setClassName("review-values");
+        NativeLabel label = new NativeLabel();
+        label.setClassName("review-change");
+        label.add(box, Ui.span("review-what", what), valuesBox);
+        return new ListItem(label);
+    }
+
+    /** Übernimmt die angehakten Vorschläge und verwirft die übrigen, oder verwirft alle. */
+    private void decide(boolean apply, boolean next, List<String> fields, List<Long> tagIds) {
+        long id = document.id();
+        if (apply) {
+            int applied = review.apply(id, fields, tagIds);
+            if (applied > 0) {
+                activities.record(username, ActivityKind.EDITED, 1);
+            }
+            Ui.success(applied == 0 ? "Keine Änderung übernommen, das Dokument bleibt, wie es ist."
+                    : applied == 1 ? "1 Änderung übernommen. Die Datei zieht gleich an ihren neuen Ort."
+                    : applied + " Änderungen übernommen. Die Datei zieht gleich an ihren neuen Ort.");
+        } else {
+            review.discard(id);
+            Ui.info("Vorschläge verworfen, das Dokument bleibt, wie es ist.");
+        }
+        edited = false;
+        MainLayout.current().ifPresent(MainLayout::refreshNow);
+        Optional<Long> following = next ? review.nextWithProposals(id) : Optional.empty();
+        if (following.isPresent()) {
+            UI.getCurrent().navigate("dokumente/" + following.get());
+        } else {
+            reload(id);
+        }
+    }
+
+    /** Ein Speicherort als Hierarchie: jede Ordnerstufe eine Zeile tiefer, zuletzt die Datei. */
+    static OrderedList locationTree(ReviewService.Location location) {
+        OrderedList tree = new OrderedList();
+        tree.setClassName("location-tree");
+        tree.getElement().setAttribute("aria-label", "Speicherort");
+        ListItem root = new ListItem(Ui.icon("archive"), new Span("Archiv"));
+        root.setClassName("location-root");
+        tree.add(root);
+        int depth = 0;
+        for (String folder : location.folders()) {
+            ListItem item = new ListItem(Ui.icon("folder"), new Span(folder));
+            item.setClassName("location-folder");
+            item.getStyle().set("--depth", String.valueOf(++depth));
+            tree.add(item);
+        }
+        ListItem file = new ListItem(Ui.icon("file"), new Span(location.file()));
+        file.setClassName("location-file");
+        file.getStyle().set("--depth", String.valueOf(depth + 1));
+        tree.add(file);
+        return tree;
     }
 
     private static Span aiBadge() {
@@ -419,9 +716,9 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         Long categoryId = master.categoryChain(categoryPath).orElse(null);
         long id = document.id();
         LocalDate day = date.getValue();
-        List<Long> tagIds = tags.getSelectedItems().stream().map(MasterItem::id).toList();
+        List<Long> tagIds = chosenTags.stream().map(MasterItem::id).toList();
         service.update(id, newTitle, text(correspondent), text(documentType), day, adder, notes.getValue(), tagIds,
-                text(newTags));
+                String.join(",", newTagNames));
         if (!Objects.equals(categoryId, document.ownCategoryId())) {
             service.setCategory(new Long[] {id}, categoryId);
         }

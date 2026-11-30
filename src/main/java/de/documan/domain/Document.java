@@ -60,6 +60,15 @@ public record Document(
                 status, error, attempts, added, modified, newTags, snippet);
     }
 
+    /** Dasselbe Dokument mit anderer Zuordnung, etwa um den künftigen Ablageort zu zeigen. */
+    public Document withAssignment(Long newCorrespondentId, String newCorrespondentName, Long newTypeId,
+            String newTypeName, Long newCategoryId, LocalDate newDate) {
+        return new Document(id, title, newCorrespondentId, newCorrespondentName, newTypeId, newTypeName,
+                newCategoryId, categoryName, ownCategoryId, newDate, notes, inbox, content, pageCount, original,
+                archive, thumbnail, originalFilename, mimeType, size, checksum, source, sourceDetail, addedBy, mail,
+                status, error, attempts, added, modified, tags, snippet);
+    }
+
     public Document withSnippet(String newSnippet) {
         return new Document(id, title, correspondentId, correspondentName, documentTypeId, documentTypeName,
                 categoryId, categoryName, ownCategoryId, documentDate, notes, inbox, content, pageCount, original,

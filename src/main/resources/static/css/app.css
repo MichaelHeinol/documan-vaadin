@@ -369,6 +369,97 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tag-picker input:checked + span { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .tag-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Tags als Chips in einem Feld, mit Vorschlagsliste beim Tippen */
+.tag-box {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px;
+  padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-3); background: var(--surface);
+  cursor: text; transition: border-color .12s, box-shadow .12s;
+}
+.tag-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tag-chips { display: contents; margin: 0; padding: 0; list-style: none; }
+.tag-chip {
+  display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 3px 4px 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--c, var(--accent)) 35%, var(--line)); border-radius: 999px;
+  background: color-mix(in srgb, var(--c, var(--accent)) 10%, var(--surface)); color: var(--ink);
+  font-size: 13.5px; line-height: 20px; overflow-wrap: anywhere;
+}
+.tag-chip .dot { width: 8px; height: 8px; margin-right: 5px; }
+.review .tag-chip { padding-right: 10px; }
+.tag-new {
+  margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2);
+  font-size: 11px; font-weight: 650; line-height: 17px;
+}
+.tag-remove {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 2px; padding: 0; border: 0;
+  border-radius: 50%; background: transparent; color: var(--ink-3); cursor: pointer;
+}
+.tag-remove .icon { width: 13px; height: 13px; }
+.tag-remove:hover { background: var(--surface-2); color: var(--ink); }
+.tag-entry {
+  flex: 1 1 140px; width: auto; min-width: 120px; min-height: 30px; padding: 4px 4px; border: 0;
+  background: transparent;
+}
+.tag-entry:focus-visible { outline: none; }
+.tag-options {
+  position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; margin: 0;
+  padding: 5px; overflow-y: auto; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-2);
+  background: var(--surface); box-shadow: var(--shadow-3);
+}
+.tag-options [role="option"] {
+  display: flex; align-items: center; padding: 7px 10px; border-radius: var(--radius-3); color: var(--ink);
+  cursor: pointer;
+}
+.tag-options [role="option"]:hover, .tag-options [aria-selected="true"] { background: var(--accent-soft); }
+.tag-options .tag-create { color: var(--accent); font-weight: 600; }
+.tag-options .tag-none { padding: 7px 10px; color: var(--ink-3); }
+.form-fieldset:disabled .tag-box { opacity: .6; cursor: not-allowed; }
+
+/* Speicherort als Hierarchie: jede Ordnerstufe eine Zeile tiefer */
+.location-tree {
+  margin: 0; padding: 10px 12px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-2);
+  background: var(--surface-2); font-size: 13.5px;
+}
+.location-tree li {
+  position: relative; display: flex; align-items: center; gap: 7px; min-height: 26px;
+  padding-left: calc(var(--depth, 0) * 18px); color: var(--ink-2); overflow-wrap: anywhere;
+}
+.location-tree li + li::before {
+  content: ""; position: absolute; left: calc(var(--depth, 1) * 18px - 11px); top: 0; width: 8px; height: 13px;
+  border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong);
+}
+.location-tree .icon { width: 16px; height: 16px; color: var(--ink-3); }
+.location-tree .location-folder .icon { color: var(--accent); }
+.location-tree .location-file { color: var(--ink); font-weight: 600; }
+.location-tree .location-root { color: var(--ink-3); font-size: 12.5px; }
+
+/* Prüfung der Zuordnung */
+.review {
+  display: grid; gap: 12px; margin-bottom: 18px; padding: 16px; border: 1px solid var(--accent);
+  border-radius: var(--radius); background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+}
+.review h2 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 16px; }
+.review h2 .ai-badge { margin-left: 0; }
+.review form { display: grid; gap: 12px; }
+.review p { margin: 0; }
+.review-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.review-change {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-2); background: var(--surface); cursor: pointer;
+}
+.review-change:has(input:checked) { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.review-change > input { grid-row: span 2; }
+.review-what { color: var(--ink-2); font-size: 12.5px; font-weight: 650; }
+.review-values { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.review-before { color: var(--ink-3); text-decoration: line-through; overflow-wrap: anywhere; }
+.review-after { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.review-arrow { width: 15px; height: 15px; color: var(--ink-3); transform: rotate(180deg); }
+.review-select { font-size: 13.5px; }
+.review-locations { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.review-location { display: grid; gap: 6px; align-content: start; }
+.review-location.moved .location-tree { border-color: var(--accent); background: var(--surface); }
+.review-button .ai-badge { margin: 0 6px 0 0; }
+.doc-badge.review { background: var(--accent-soft); color: var(--accent); }
+
 .notice, .status-note {
   display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 11px 14px;
   border-radius: var(--radius-2); background: var(--accent-soft); color: var(--ink);

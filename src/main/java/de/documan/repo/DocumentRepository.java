@@ -246,6 +246,11 @@ public class DocumentRepository {
                 .params(documentTypeId, ids).update();
     }
 
+    public void setDocumentDate(Long[] ids, LocalDate date) {
+        jdbc.sql("UPDATE document SET document_date = ?, modified = now() WHERE id = ANY(?)").params(date, ids)
+                .update();
+    }
+
     public void delete(long id) {
         jdbc.sql("DELETE FROM document WHERE id = ?").param(id).update();
     }
@@ -427,12 +432,17 @@ public class DocumentRepository {
                     (SELECT concat_ws('-', count(*), max(id)) FROM import_rejection),
                     (SELECT count(*) FROM document WHERE ai_pending),
                     (SELECT coalesce(current_document_id, 0) FROM ai_status WHERE id = 1),
+                    (SELECT concat_ws('-', count(*), count(checked_at), max(checked_at)) FROM document_review),
+                    (SELECT count(*) FROM document WHERE file_sync_pending),
                     (SELECT handled_at FROM worker_request WHERE kind = 'consume'))
                 """).query(String.class).single();
     }
 
-    /** Für die Seitenleiste: alle Zähler mit einer Abfrage. */
-    public record NavigationCounts(long total, long inbox, long active, long failed, long rejected) {
+    /**
+     * Für die Seitenleiste: alle Zähler mit einer Abfrage. {@code review}: Dokumente, deren Prüfung noch läuft oder
+     * deren Vorschläge offen sind.
+     */
+    public record NavigationCounts(long total, long inbox, long active, long failed, long rejected, long review) {
     }
 
     public NavigationCounts navigationCounts() {
@@ -441,11 +451,12 @@ public class DocumentRepository {
                        count(*) FILTER (WHERE inbox AND status IN ('done', 'failed')) AS inbox,
                        count(*) FILTER (WHERE status IN ('pending', 'processing')) AS active,
                        count(*) FILTER (WHERE status = 'failed') AS failed,
-                       (SELECT count(*) FROM import_rejection) AS rejected
+                       (SELECT count(*) FROM import_rejection) AS rejected,
+                       (SELECT count(*) FROM document_review r WHERE r.checked_at IS NULL OR %s) AS review
                 FROM document
-                """)
+                """.formatted(ReviewRepository.HAS_PROPOSALS))
                 .query((row, index) -> new NavigationCounts(row.getLong("total"), row.getLong("inbox"),
-                        row.getLong("active"), row.getLong("failed"), row.getLong("rejected")))
+                        row.getLong("active"), row.getLong("failed"), row.getLong("rejected"), row.getLong("review")))
                 .single();
     }
 

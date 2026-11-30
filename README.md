@@ -18,6 +18,8 @@ mit Vaadin gebaut: Seiten aktualisieren sich per Push, ohne neu zu laden.
 - **Eingespielt von:** Jedes Dokument merkt sich, woher es kam, die Übersicht zeigt das als 3D-Tortengrafik
 - **Automatische Zuordnung** von Absendername, Typ, Tags und Dokumentdatum über Regeln
 - **KI-Zuordnung**, die aus den eigenen Dokumenten lernt, optional mit einem lokalen Sprachmodell über Ollama
+- **Zuordnung prüfen:** Die KI sieht sich schon abgelegte Dokumente noch einmal an und schlägt Änderungen samt
+  neuem Speicherort vor, übernommen wird nur, was Sie einzeln bestätigen
 - **Datensicherung** als ZIP per Knopfdruck oder Zeitplan, Wiederherstellung auch nach einer Neuinstallation
 - **Umzug** aus der eingestellten Django-Version, nur für Admins. Mit der Java-Version teilt diese Fassung Datenbank und
   Sicherungen
@@ -272,6 +274,12 @@ Kategorie des Dokuments geht der seines Typs vor, ein leeres Feld nimmt sie wied
 nach oben. Die Dokumentliste filtert nach Kategorie, eine Kategorie umfasst dabei alle Unterkategorien. Die
 Suche findet Dokumente über jede Stufe ihrer Kategorie.
 
+**Tags und Speicherort:** Die Tags eines Dokuments stehen auf der Detailseite als farbige Chips im Feld Tags,
+das × entfernt einen. Tippen Sie in das Feld, schlägt DocuMan passende Tags vor. Enter oder ein Klick
+übernimmt einen Vorschlag, ein Name, den es noch nicht gibt, wird beim Speichern als neuer Tag angelegt. Unter
+der Kategorie zeigt **Speicherort**, wo die Datei liegt: die Ordner der Kategorie Stufe für Stufe und darunter
+den Dateinamen.
+
 **Ordner:** Die Ordneransicht zeigt alle Dokumente als Baum. Oben wählen Sie die Gliederung:
 
 - **Kategorie:** die Stufen der Kategorie, darin die Dokumente, genau wie die Ablage auf dem NAS
@@ -361,6 +369,32 @@ das Dokument oder legen Sie es ab, gelten die Angaben als bestätigt. Erst dann 
 bestätigen sich Fehler nicht selbst. Haben Sie ein Dokument gespeichert, bevor das Sprachmodell dran war,
 ändert es nichts mehr daran. Die Übersicht zeigt Administratoren den Stand: aus wie vielen Dokumenten gelernt
 wurde, ob das Sprachmodell erreichbar ist und wie viele Angaben die KI bisher gesetzt hat.
+
+### Zuordnung prüfen
+
+Auch schon importierte und verschlagwortete Dokumente lassen sich noch einmal prüfen, etwa nachdem DocuMan aus
+vielen weiteren Dokumenten gelernt hat. Auf der Detailseite startet **Zuordnung prüfen** die Prüfung eines
+Dokuments, in der Dokumentliste prüft die Stapelaktion „Zuordnung von der KI prüfen lassen“ alle ausgewählten.
+
+Die KI sieht sich das Dokument dabei an, als wäre es leer: erst die lernende Zuordnung, dann das Sprachmodell,
+sofern eingerichtet, für alles Übrige und für das Dokumentdatum. Das läuft im Hintergrund, mit Sprachmodell auf
+einem NAS ohne Grafikkarte etwa eine Minute je Dokument. Bis dahin steht auf der Detailseite „Prüfung
+angefordert“, die Karte in der Liste trägt „Prüfung“, und die Seitenleiste zählt unter **Prüfung offen** alle
+Dokumente, deren Prüfung noch läuft oder deren Vorschläge noch offen sind.
+
+Danach zeigt die Detailseite das **Ergebnis der Prüfung**: jede vorgeschlagene Änderung von Absendername,
+Dokumenttyp, Kategorie und Dokumentdatum mit bisherigem und neuem Wert, dazu Tags, die ergänzt werden könnten.
+Darunter steht der **Speicherort** bisher und mit Ihrer Auswahl, jeweils als Ordnerhierarchie bis zum
+Dateinamen. Er folgt jedem Haken. Geändert wird nichts, bevor Sie es bestätigen:
+
+- **Ausgewählte übernehmen** übernimmt nur die angehakten Vorschläge und verwirft die übrigen. Die Datei zieht
+  danach an ihren neuen Ort, die übernommenen Werte gelten als bestätigt.
+- **Übernehmen und weiter** springt danach zum nächsten Dokument mit offenen Vorschlägen.
+- **Alle verwerfen** lässt das Dokument, wie es ist.
+
+Passt die Zuordnung, meldet die Prüfung das und schlägt nichts vor. Vorhandene Tags nimmt sie nie weg, sie
+ergänzt höchstens welche. Ist die KI-Zuordnung abgeschaltet und kein Sprachmodell eingerichtet, gibt es keine
+Vorschläge.
 
 ## Dateien auf dem NAS
 

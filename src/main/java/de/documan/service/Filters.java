@@ -45,7 +45,10 @@ public class Filters {
             // Im Eingang erscheint ein Dokument erst, wenn seine Verarbeitung fertig ist.
             "inbox", new View("Eingang", "(d.inbox AND d.status IN ('done', 'failed'))"),
             "active", new View("In Verarbeitung", "d.status IN ('pending', 'processing')"),
-            "failed", new View("Fehlgeschlagen", "d.status = 'failed'"));
+            "failed", new View("Fehlgeschlagen", "d.status = 'failed'"),
+            // Angeforderte Prüfungen, die noch laufen oder deren Vorschläge niemand bestätigt oder verworfen hat.
+            "review", new View("Prüfung offen", "EXISTS (SELECT 1 FROM document_review r WHERE r.document_id = d.id "
+                    + "AND (r.checked_at IS NULL OR " + de.documan.repo.ReviewRepository.HAS_PROPOSALS + "))"));
 
     /** Die eigene Kategorie des Dokuments, sonst die seines Typs. */
     private static final String CATEGORY_OF_DOCUMENT =

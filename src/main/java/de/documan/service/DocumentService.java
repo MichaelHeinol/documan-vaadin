@@ -115,6 +115,20 @@ public class DocumentService {
         reindexer.reindex(ids);
     }
 
+    public void setDocumentDate(List<Long> ids, LocalDate date) {
+        documents.setDocumentDate(ids.toArray(Long[]::new), date);
+        ai.confirmField(ids, AiRepository.DATE);
+        renamed(ids);
+        reindexer.reindex(ids);
+    }
+
+    /** Ergänzt Tags an einem Dokument, vorhandene bleiben. Sie gelten als bestätigt. */
+    public void addTags(long id, java.util.Collection<Long> tagIds) {
+        documents.addTags(id, tagIds);
+        tagIds.forEach(tag -> ai.confirmTag(List.of(id), tag));
+        reindexer.reindex(id);
+    }
+
     public MasterItem addTag(List<Long> ids, String name) {
         MasterItem tag = master.getOrCreate(MasterKind.TAG, name).orElseThrow();
         for (long id : ids) {

@@ -201,10 +201,42 @@ public class AiAssignmentService {
         return true;
     }
 
-    private void askLanguageModel(Document document) throws IOException {
-        if (!stillMissing(document)) {
-            return;
-        }
+    /**
+     * Was das Sprachmodell zu einem Dokument vorschlägt. Einen Absender, den es noch nicht gibt, nennt
+     * {@code newCorrespondent}. Fehlt ein Wert, war sich das Modell nicht sicher.
+     */
+    public record Suggestion(Long correspondentId, String newCorrespondent, Long typeId, Long categoryId,
+            Set<Long> tagIds, LocalDate date) {
+    }
+
+    /** Was die lernende Zuordnung für das Dokument vorschlägt, ohne es selbst als Beispiel zu zählen. */
+    public LearnedModel.Prediction learnedPrediction(Document document) {
+        return model().predict(ai.content(document.id()), document.id());
+    }
+
+    public boolean languageModelConfigured() {
+        return ollama.configured();
+    }
+
+    /** Eingerichtet und nicht gerade in der Pause nach einem Fehler. */
+    public synchronized boolean languageModelReady() {
+        return ollama.configured() && (retryAfter == null || System.nanoTime() - retryAfter >= 0);
+    }
+
+    /** Das Sprachmodell war nicht erreichbar: Es folgt dieselbe Pause wie bei der automatischen Zuordnung. */
+    public synchronized void languageModelUnavailable(String message) {
+        ai.modelFailed(message);
+        log.warn("Sprachmodell nicht verfügbar, nächster Versuch in 5 Minuten: {}", message);
+        retryAfter = System.nanoTime() + RETRY_NANOS;
+    }
+
+    public synchronized void languageModelReachable() {
+        ai.modelReachable();
+        retryAfter = null;
+    }
+
+    /** Fragt das Sprachmodell nach allen Angaben, unabhängig davon, was das Dokument schon trägt. */
+    public Suggestion languageModelSuggestion(Document document) throws IOException {
         List<MasterItem> correspondents = master.all(MasterKind.CORRESPONDENT);
         List<MasterItem> types = master.all(MasterKind.DOCUMENT_TYPE);
         List<MasterItem> tags = master.all(MasterKind.TAG);
@@ -232,6 +264,33 @@ public class AiAssignmentService {
                 + "Dateiname: " + document.originalFilename() + "\n"
                 + "Text des Dokuments:\n" + cut(content, PROMPT_TEXT);
         JsonNode answer = ollama.ask(system, user, schema());
+
+        String sender = answer.path("absender").asString("").strip();
+        Long correspondentId = null;
+        String newCorrespondent = "";
+        if (!sender.isEmpty() && sender.length() <= MAX_NEW_NAME) {
+            correspondentId = find(correspondents, sender).orElse(null);
+            newCorrespondent = correspondentId == null ? sender : "";
+        }
+        String category = normal(answer.path("kategorie").asString(""));
+        Long categoryId = category.isEmpty() ? null : paths.ordered().stream()
+                .filter(entry -> normal(entry.getValue()).equals(category)).map(Map.Entry::getKey).findFirst()
+                .orElse(null);
+        Set<Long> chosen = new LinkedHashSet<>();
+        for (JsonNode tag : answer.path("tags")) {
+            find(tags, tag.asString("")).ifPresent(chosen::add);
+        }
+        return new Suggestion(correspondentId, newCorrespondent,
+                find(types, answer.path("dokumenttyp").asString("")).orElse(null), categoryId,
+                chosen.stream().limit(MAX_TAGS).collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)),
+                date(answer.path("datum").asString("")));
+    }
+
+    private void askLanguageModel(Document document) throws IOException {
+        if (!stillMissing(document)) {
+            return;
+        }
+        Suggestion suggestion = languageModelSuggestion(document);
         if (!ai.stillWaiting(document.id())) {
             // Inzwischen gespeichert: Die Angaben gelten als bestätigt, die KI ergänzt nichts mehr.
             return;
@@ -239,36 +298,28 @@ public class AiAssignmentService {
         document = documents.find(document.id()).orElse(document);
 
         int assigned = 0;
-        String sender = answer.path("absender").asString("").strip();
-        if (document.correspondentId() == null && !sender.isEmpty() && sender.length() <= MAX_NEW_NAME) {
-            Long id = find(correspondents, sender)
-                    .orElseGet(() -> master.getOrCreate(MasterKind.CORRESPONDENT, sender).map(MasterItem::id).orElse(null));
+        if (document.correspondentId() == null) {
+            Long id = suggestion.correspondentId() != null ? suggestion.correspondentId()
+                    : suggestion.newCorrespondent().isEmpty() ? null
+                    : master.getOrCreate(MasterKind.CORRESPONDENT, suggestion.newCorrespondent()).map(MasterItem::id)
+                            .orElse(null);
             if (id != null && ai.assignCorrespondent(document.id(), id)) {
                 assigned++;
             }
         }
-        Optional<Long> type = find(types, answer.path("dokumenttyp").asString(""));
-        if (document.documentTypeId() == null && type.isPresent() && ai.assignType(document.id(), type.get())) {
+        if (document.documentTypeId() == null && suggestion.typeId() != null
+                && ai.assignType(document.id(), suggestion.typeId())) {
             assigned++;
         }
-        String category = answer.path("kategorie").asString("").strip();
-        if (document.categoryId() == null && !category.isEmpty()) {
-            for (Map.Entry<Long, String> entry : paths.ordered()) {
-                if (normal(entry.getValue()).equals(normal(category)) && ai.assignCategory(document.id(), entry.getKey())) {
-                    assigned++;
-                    break;
-                }
-            }
+        if (document.categoryId() == null && suggestion.categoryId() != null
+                && ai.assignCategory(document.id(), suggestion.categoryId())) {
+            assigned++;
         }
         if (document.tags().isEmpty()) {
-            Set<Long> chosen = new LinkedHashSet<>();
-            for (JsonNode tag : answer.path("tags")) {
-                find(tags, tag.asString("")).ifPresent(chosen::add);
-            }
-            assigned += ai.assignTags(document.id(), chosen.stream().limit(MAX_TAGS).toList());
+            assigned += ai.assignTags(document.id(), suggestion.tagIds());
         }
-        LocalDate date = date(answer.path("datum").asString(""));
-        if (document.documentDate() == null && date != null && ai.assignDate(document.id(), date)) {
+        if (document.documentDate() == null && suggestion.date() != null
+                && ai.assignDate(document.id(), suggestion.date())) {
             assigned++;
         }
         changed(document.id(), assigned);

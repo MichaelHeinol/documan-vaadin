@@ -20,6 +20,7 @@ import de.documan.service.PipelineService;
 import de.documan.service.StorageService;
 import de.documan.repo.WorkerRequestRepository;
 import de.documan.service.ai.AiAssignmentService;
+import de.documan.service.ai.ReviewService;
 import de.documan.service.backup.BackupService;
 import de.documan.service.mail.MailImportService;
 
@@ -51,13 +52,15 @@ public class WorkerLoop implements SmartLifecycle {
     private final DailyReportService dailyReport;
     private final AiAssignmentService ai;
     private final WorkerRequestRepository requests;
+    private final ReviewService review;
     private volatile boolean stopping;
     private Thread thread;
 
     public WorkerLoop(DocuManProperties properties, PipelineService pipeline, MailImportService mail,
             BackupService backup, IngestService ingest, FilingService filing, InboxFolder inbox,
             StorageService storage, DailyReportService dailyReport, AiAssignmentService ai,
-            WorkerRequestRepository requests) {
+            WorkerRequestRepository requests, ReviewService review) {
+        this.review = review;
         this.requests = requests;
         this.ai = ai;
         this.properties = properties;
@@ -160,9 +163,10 @@ public class WorkerLoop implements SmartLifecycle {
                     storage.measure();
                     nextStorage = now + STORAGE_CHECK_NANOS;
                 }
-                // Das Sprachmodell kommt zuletzt: Es ist langsam und soll neue Dokumente nicht aufhalten.
+                // Das Sprachmodell kommt zuletzt: Es ist langsam und soll neue Dokumente nicht aufhalten. Von Hand
+                // angeforderte Prüfungen gehen der automatischen Ergänzung vor.
                 busy = backup.runNext(() -> stopping) || pipeline.processNext() || filing.refileNext()
-                        || ai.languageModelNext();
+                        || review.checkNext() || ai.languageModelNext();
             } catch (RuntimeException error) {
                 log.error("Fehler in der Worker-Schleife", error);
                 pause(ERROR_RETRY_NANOS);
