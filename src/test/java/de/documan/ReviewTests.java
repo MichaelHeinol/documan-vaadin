@@ -79,14 +79,17 @@ class ReviewTests extends IntegrationTest {
     }
 
     private void ollama(String json) throws IOException {
+        String content = json.replace("\\", "\\\\").replace("\"", "\\\"");
+        ollama(200, "{\"message\":{\"role\":\"assistant\",\"content\":\"" + content + "\"},\"done\":true}");
+    }
+
+    private void ollama(int status, String answer) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/chat", exchange -> {
             exchange.getRequestBody().readAllBytes();
-            String content = json.replace("\\", "\\\\").replace("\"", "\\\"");
-            byte[] body = ("{\"message\":{\"role\":\"assistant\",\"content\":\"" + content + "\"},\"done\":true}")
-                    .getBytes(StandardCharsets.UTF_8);
+            byte[] body = answer.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, body.length);
+            exchange.sendResponseHeaders(status, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -213,6 +216,35 @@ class ReviewTests extends IntegrationTest {
         assertThat(changed.ownCategoryId()).isEqualTo(bank.id());
         assertThat(changed.documentDate()).isEqualTo(LocalDate.of(2026, 3, 14));
         assertThat(ai.status().modelOkAt()).isNotNull();
+    }
+
+    @Test
+    void aFailingLanguageModelMakesTheReviewWait() throws IOException {
+        properties.setAiLearning(false);
+        ollama(500, "{\"error\":\"model runner has unexpectedly stopped\"}");
+        Document document = document("scan").content(POWER).filed().create();
+        review.request(List.of(document.id()), "anna");
+        assertThat(review.languageModelProblem()).isEmpty();
+
+        for (int attempt = 1; attempt < 3; attempt++) {
+            assertThat(review.checkNext()).isTrue();
+            assertThat(review.state(document.id())).isEqualTo(ReviewRepository.State.WAITING);
+            assertThat(review.languageModelProblem()).hasValueSatisfying(problem -> assertThat(problem)
+                    .contains("500").contains("unexpectedly stopped"));
+            // Während der Pause des Sprachmodells wartet die Prüfung.
+            assertThat(review.checkNext()).isFalse();
+            aiAssignment.forget();
+        }
+        assertThat(review.checkNext()).isTrue();
+        assertThat(review.state(document.id())).isEqualTo(ReviewRepository.State.CHECKED);
+        assertThat(review.result(reload(document)).orElseThrow().note()).contains("3-mal ausgefallen")
+                .contains("unexpectedly stopped");
+
+        review.request(List.of(document.id()), "anna");
+        assertThat(review.checkNext()).isFalse();
+        aiAssignment.forget();
+        assertThat(review.checkNext()).isTrue();
+        assertThat(review.state(document.id())).isEqualTo(ReviewRepository.State.WAITING);
     }
 
     @Test

@@ -80,8 +80,14 @@ public class ReviewRepository {
                 SELECT id, ? FROM document WHERE id = ANY(?) AND status = 'done'
                 ON CONFLICT (document_id) DO UPDATE SET requested_at = now(), requested_by = EXCLUDED.requested_by,
                     checked_at = NULL, correspondent_id = NULL, correspondent_name = '', document_type_id = NULL,
-                    category_id = NULL, document_date = NULL, tag_ids = '{}', note = ''
+                    category_id = NULL, document_date = NULL, tag_ids = '{}', note = '', attempts = 0
                 """).params(user, ids.toArray(Long[]::new)).update();
+    }
+
+    /** Das Sprachmodell ist bei dieser Prüfung ausgefallen. Gibt die Zahl der Fehlversuche zurück. */
+    public int failed(long id) {
+        return jdbc.sql("UPDATE document_review SET attempts = attempts + 1 WHERE document_id = ? RETURNING attempts")
+                .param(id).query(Integer.class).optional().orElse(0);
     }
 
     /** Das nächste Dokument, das auf seine Prüfung wartet, das am längsten wartende zuerst. */

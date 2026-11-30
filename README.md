@@ -396,6 +396,11 @@ Passt die Zuordnung, meldet die Prüfung das und schlägt nichts vor. Vorhandene
 ergänzt höchstens welche. Ist die KI-Zuordnung abgeschaltet und kein Sprachmodell eingerichtet, gibt es keine
 Vorschläge.
 
+Fällt das Sprachmodell aus, etwa weil ihm der Arbeitsspeicher ausgeht, wartet die Prüfung. Die Detailseite
+nennt dann den letzten Fehler, nach fünf Minuten versucht DocuMan es erneut. Nach drei Ausfällen bei demselben
+Dokument prüft die lernende Zuordnung allein, der Hinweis im Ergebnis sagt das. Stürzt das Modell immer wieder
+ab, ist es für den Arbeitsspeicher zu groß, ein kleineres Modell in `OLLAMA_MODEL` hilft.
+
 ## Dateien auf dem NAS
 
 ```

@@ -52,6 +52,8 @@ public class ReviewService {
     public static final List<String> LOCATION_FIELDS = List.of(CORRESPONDENT, TYPE, CATEGORY, DATE);
 
     private static final Logger log = LoggerFactory.getLogger(ReviewService.class);
+    /** So oft darf das Sprachmodell bei einer Prüfung ausfallen, danach prüft die lernende Zuordnung allein. */
+    static final int MAX_ATTEMPTS = 3;
     private static final String ORIGINALS = "originals/";
 
     /** Ein Ablageort: die Ordnerstufen von oben nach unten und der Dateiname. */
@@ -116,6 +118,10 @@ public class ReviewService {
 
     /** Prüft das nächste angeforderte Dokument. Gibt false zurück, wenn nichts ansteht. */
     public boolean checkNext() {
+        if (assignment.languageModelConfigured() && !assignment.languageModelReady()) {
+            // Das Sprachmodell macht nach einem Ausfall Pause. Die Prüfungen warten, statt ohne es abzuschließen.
+            return false;
+        }
         Optional<Long> next = reviews.next();
         if (next.isEmpty()) {
             return false;
@@ -164,16 +170,19 @@ public class ReviewService {
                     tagIds.addAll(suggestion.tagIds());
                 }
                 date = suggestion.date();
-            } catch (de.documan.service.ai.OllamaClient.UnavailableException unavailable) {
+            } catch (OllamaClient.UnavailableException unavailable) {
                 assignment.languageModelUnavailable(unavailable.getMessage());
-                notes.add("Das Sprachmodell war nicht erreichbar, geprüft hat nur die lernende Zuordnung.");
+                if (reviews.failed(id) < MAX_ATTEMPTS) {
+                    // Die Prüfung bleibt angefordert und kommt nach der Pause des Sprachmodells wieder dran.
+                    return;
+                }
+                notes.add("Das Sprachmodell ist " + MAX_ATTEMPTS + "-mal ausgefallen, geprüft hat nur die lernende "
+                        + "Zuordnung. Zuletzt: " + unavailable.getMessage());
             } catch (IOException | RuntimeException error) {
                 log.warn("Sprachmodell konnte #{} nicht prüfen: {}", id, error.toString());
                 notes.add("Das Sprachmodell hat keine brauchbare Antwort gegeben, geprüft hat nur die lernende "
                         + "Zuordnung.");
             }
-        } else if (assignment.languageModelConfigured()) {
-            notes.add("Das Sprachmodell war zuletzt nicht erreichbar, geprüft hat nur die lernende Zuordnung.");
         }
         if (!properties.isAiLearning() && !assignment.languageModelConfigured()) {
             notes.add("Die KI-Zuordnung ist abgeschaltet, deshalb gibt es keine Vorschläge.");
@@ -362,6 +371,20 @@ public class ReviewService {
 
     public ReviewRepository.State state(long id) {
         return reviews.state(id);
+    }
+
+    /**
+     * Der letzte Fehler des Sprachmodells, wenn es eingerichtet ist und seitdem nicht wieder geantwortet hat. Die
+     * Detailseite nennt ihn, solange eine Prüfung darauf wartet.
+     */
+    public Optional<String> languageModelProblem() {
+        if (!assignment.languageModelConfigured()) {
+            return Optional.empty();
+        }
+        AiRepository.Status status = ai.status();
+        boolean failing = status.modelErrorAt() != null
+                && (status.modelOkAt() == null || status.modelErrorAt().isAfter(status.modelOkAt()));
+        return failing && !status.modelError().isEmpty() ? Optional.of(status.modelError()) : Optional.empty();
     }
 
     /** Das nächste Dokument mit offenen Vorschlägen, um eines nach dem anderen durchzugehen. */

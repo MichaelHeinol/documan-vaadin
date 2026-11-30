@@ -459,6 +459,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .review-location.moved .location-tree { border-color: var(--accent); background: var(--surface); }
 .review-button .ai-badge { margin: 0 6px 0 0; }
 .doc-badge.review { background: var(--accent-soft); color: var(--accent); }
+.review-problem { margin: 8px 0 0; color: var(--ink-2); font-size: 13.5px; overflow-wrap: anywhere; }
+.review-problem strong, .review-problem .strong { color: var(--warning); }
 
 .notice, .status-note {
   display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 11px 14px;

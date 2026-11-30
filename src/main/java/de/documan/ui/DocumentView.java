@@ -95,6 +95,7 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
     private AiRepository.Analysis analysis = AiRepository.Analysis.NONE;
     private final ReviewService review;
     private ReviewRepository.State reviewState = ReviewRepository.State.NONE;
+    private String languageModelProblem = "";
 
     public DocumentView(DocumentRepository documents, DocumentService service, MasterRepository master,
             Filters filters, ActivityRepository activities, Fmt fmt, AiRepository ai, ReviewService review) {
@@ -141,7 +142,9 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
             // Der Ablageort zählt mit: Zieht die Datei um, ändert sich am Dokument sonst nichts Sichtbares.
             if (fresh.version() != document.version() || fresh.status() != document.status()
                     || !fresh.original().equals(document.original())
-                    || ai.analysis(fresh.id()) != analysis || review.state(fresh.id()) != reviewState) {
+                    || ai.analysis(fresh.id()) != analysis || review.state(fresh.id()) != reviewState
+                    || reviewState == ReviewRepository.State.WAITING
+                            && !review.languageModelProblem().orElse("").equals(languageModelProblem)) {
                 document = fresh;
                 render();
             }
@@ -208,8 +211,17 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
             side.add(Ui.div("status-note ai-note", new Span("Prüfung läuft: Die KI sieht sich die Zuordnung gerade an. "
                     + "Die Vorschläge erscheinen hier, sobald sie fertig ist.")));
         } else if (reviewState == ReviewRepository.State.WAITING) {
-            side.add(Ui.div("status-note", new Span("Prüfung angefordert: Die KI sieht sich die Zuordnung bald an. "
-                    + "Die Vorschläge erscheinen hier von selbst, geändert wird nur, was Sie bestätigen.")));
+            Div waiting = Ui.div("status-note", new Span("Prüfung angefordert: Die KI sieht sich die Zuordnung bald "
+                    + "an. Die Vorschläge erscheinen hier von selbst, geändert wird nur, was Sie bestätigen."));
+            languageModelProblem = review.languageModelProblem().orElse("");
+            if (!languageModelProblem.isEmpty()) {
+                Paragraph problem = new Paragraph(Ui.span("strong", "Das Sprachmodell ist gerade nicht erreichbar."),
+                        new Span(" Die Prüfung wartet darauf und versucht es nach einigen Minuten erneut, nach drei "
+                                + "Ausfällen prüft die lernende Zuordnung allein. Zuletzt: " + languageModelProblem));
+                problem.setClassName("review-problem");
+                waiting.add(problem);
+            }
+            side.add(waiting);
         }
         review.result(document).ifPresent(result -> side.add(reviewSection(result)));
         // Während einer Prüfung meldet auch die KI-Analyse dieses Dokument, deren Hinweis steht dann schon da.
