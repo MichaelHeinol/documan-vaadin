@@ -90,7 +90,8 @@ public abstract class IntegrationTest {
         jdbc.sql("""
                 TRUNCATE app_user, correspondent, category, document_type, tag, document, document_tag,
                          mail_account, mail_account_tag, processed_mail, backup_settings, backup_run, activity,
-                         consume_folder, storage_usage, daily_report, import_rejection RESTART IDENTITY CASCADE
+                         consume_folder, storage_usage, daily_report, import_rejection, login_event, change_event
+                         RESTART IDENTITY CASCADE
                 """).update();
         jdbc.sql("UPDATE ai_status SET learned_at = NULL, learned_documents = 0, model_ok_at = NULL, model_error = '', "
                 + "model_error_at = NULL, assigned = 0, current_document_id = NULL, current_since = NULL").update();

@@ -20,6 +20,8 @@ mit Vaadin gebaut: Seiten aktualisieren sich per Push, ohne neu zu laden.
 - **KI-Zuordnung**, die aus den eigenen Dokumenten lernt, optional mit einem lokalen Sprachmodell über Ollama
 - **Zuordnung prüfen:** Die KI sieht sich schon abgelegte Dokumente noch einmal an und schlägt Änderungen samt
   neuem Speicherort vor, übernommen wird nur, was Sie einzeln bestätigen
+- **Historie:** Anmeldelog und Änderungslog mit Feldern vorher und nachher, für Superuser filterbar, je Dokument als
+  Verlauf
 - **Datensicherung** als ZIP per Knopfdruck oder Zeitplan, Wiederherstellung auch nach einer Neuinstallation
 - **Umzug** aus der eingestellten Django-Version, nur für Admins. Mit der Java-Version teilt diese Fassung Datenbank und
   Sicherungen
@@ -612,6 +614,30 @@ Mit eingerichtetem Mailversand steht auf der Anmeldeseite „Passwort vergessen?
 E-Mail-Adresse kommt ein Link, über den man ein neues Passwort vergibt. Er gilt 2 Stunden und wirkt nur
 einmal, bis dahin bleibt das bisherige Passwort gültig. Die Seite verrät nicht, ob es zu einer Adresse ein
 Konto gibt.
+
+## Historie
+
+DocuMan führt ein **Anmeldelog** und ein **Änderungslog**. Superuser sehen beides unter **Historie** in der
+Seitenleiste, umschaltbar zwischen „Änderungen“ und „Anmeldungen“ und filterbar nach Benutzer, Bereich
+beziehungsweise Ergebnis und Zeitraum (heute und gestern, 7 Tage, 30 Tage, 12 Monate).
+
+- **Anmeldungen:** jede erfolgreiche Anmeldung, jeder Fehlversuch mit Grund („Benutzername oder Passwort
+  falsch“, „Konto nicht aktiv“) und jede Abmeldung, mit Zeit, Benutzername, IP-Adresse und Browser.
+- **Änderungen an Dokumenten:** je geändertem Feld eine Zeile mit dem Wert davor und danach, etwa
+  „Kategorie: Gesundheit → Finanzen“. Erfasst sind Titel, Absendername, Dokumenttyp, Kategorie,
+  Dokumentdatum, Tags, Notizen, „Eingespielt von“, Ablegen aus dem Eingang, Übernehmen fehlgeschlagener
+  Dokumente und erneutes Verarbeiten, egal ob auf der Detailseite, per Stapelbearbeitung oder über die
+  Prüfung der Zuordnung. Dazu das Einlesen mit Herkunft und Dateiname und das Löschen.
+- **Stammdaten:** Anlegen, Umbenennen, Regeln, Farben und Löschen von Kategorien, Dokumenttypen,
+  Absendernamen und Tags, auch wenn sie beim Speichern eines Dokuments neu entstehen.
+- **Benutzer:** Anlegen, Registrierung und Bestätigung, Rechte, Aktivierung, Namen, E-Mail-Adresse,
+  Passwortänderungen (nur dass, nie das Passwort) und Löschen.
+- **Einstellungen:** Postfächer, Zeitplan der Datensicherung, Übersichtsmail und Eingangsordner.
+
+Was der Worker ohne Benutzer tut, etwa das Einlesen aus Eingangsordner oder Postfach, steht unter „System“.
+Auf der Detailseite eines Dokuments zeigt der zugeklappte Abschnitt **Verlauf** die letzten 50 Änderungen
+dieses Dokuments, für alle Benutzer. Einträge, die älter als 12 Monate sind, löscht der Worker von selbst.
+Eine Wiederherstellung bringt die Historie auf den Stand der Sicherung.
 
 ## Betrieb
 

@@ -145,7 +145,8 @@ public class MainLayout extends Div implements RouterLayout, AfterNavigationObse
             backupFailed = Ui.span("nav-count danger", "Fehler");
             foot.add(item("archive", "Datensicherung", "sicherung", "", backupFailed),
                     item("chart", "Übersichtsmail", "uebersichtsmail", "", null),
-                    item("users", "Benutzer", "benutzer", "", null));
+                    item("users", "Benutzer", "benutzer", "", null),
+                    item("clock", "Historie", "historie", "", null));
         }
         foot.add(item("user", "Mein Konto", "konto", "", null));
         NativeButton logout = new NativeButton();

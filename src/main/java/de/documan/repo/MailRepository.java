@@ -21,14 +21,17 @@ import de.documan.domain.MailAuth;
 import de.documan.domain.MailRule;
 import de.documan.domain.MailRuleField;
 import de.documan.domain.MailSecurity;
+import de.documan.service.ChangeLog;
 
 @Repository
 public class MailRepository {
 
     private final JdbcClient jdbc;
+    private final ChangeLog changes;
 
-    public MailRepository(JdbcClient jdbc) {
+    public MailRepository(JdbcClient jdbc, ChangeLog changes) {
         this.jdbc = jdbc;
+        this.changes = changes;
     }
 
     private MailAccount map(ResultSet row) throws SQLException {
@@ -88,6 +91,7 @@ public class MailRepository {
                 .query(Long.class).single();
         setTags(id, account.assignTagIds());
         setRules(id, account.exclusionRules());
+        changes.record(ChangeLog.SETTINGS, "angelegt", id, "Postfach „" + account.name() + "“");
         return id;
     }
 
@@ -109,6 +113,8 @@ public class MailRepository {
                 .update();
         setTags(account.id(), account.assignTagIds());
         setRules(account.id(), account.exclusionRules());
+        changes.record(ChangeLog.SETTINGS, "geändert", account.id(),
+                "Postfach „" + account.name() + "“");
     }
 
     private void setTags(long id, Collection<Long> tagIds) {
@@ -127,7 +133,10 @@ public class MailRepository {
     }
 
     public void delete(long id) {
+        Optional<MailAccount> before = find(id);
         jdbc.sql("DELETE FROM mail_account WHERE id = ?").param(id).update();
+        before.ifPresent(old -> changes.record(ChangeLog.SETTINGS, "gelöscht", id,
+                "Postfach „" + old.name() + "“"));
     }
 
     /** Microsoft kann beim Abruf einen neuen Refresh-Token ausstellen. */

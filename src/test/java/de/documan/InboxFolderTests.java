@@ -36,6 +36,8 @@ class InboxFolderTests extends IntegrationTest {
     IngestService ingestion;
     @Autowired
     PlatformTransactionManager transactions;
+    @Autowired
+    de.documan.service.ChangeLog changes;
 
     private Path consume;
     private Path nas;
@@ -172,7 +174,7 @@ class InboxFolderTests extends IntegrationTest {
 
     @Test
     void readOnlyFolderIsRefused() {
-        InboxFolder locked = new InboxFolder(properties, jdbc, runs, transactions) {
+        InboxFolder locked = new InboxFolder(properties, jdbc, runs, transactions, changes) {
             @Override
             protected boolean accessible(Path path) {
                 return false;
@@ -208,7 +210,7 @@ class InboxFolderTests extends IntegrationTest {
     void hugeFoldersAreRefused() throws Exception {
         file(nas.resolve("scans/a.pdf"));
         file(nas.resolve("scans/b.pdf"));
-        InboxFolder small = new InboxFolder(properties, jdbc, runs, transactions) {
+        InboxFolder small = new InboxFolder(properties, jdbc, runs, transactions, changes) {
             @Override
             protected int maxFiles() {
                 return 1;
@@ -252,7 +254,7 @@ class InboxFolderTests extends IntegrationTest {
 
     @Test
     void theNumberOfFoldersIsLimited() {
-        InboxFolder few = new InboxFolder(properties, jdbc, runs, transactions) {
+        InboxFolder few = new InboxFolder(properties, jdbc, runs, transactions, changes) {
             @Override
             protected int maxFolders() {
                 return 1;

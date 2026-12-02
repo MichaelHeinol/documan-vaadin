@@ -15,15 +15,30 @@ import de.documan.domain.Algorithm;
 import de.documan.domain.Choice;
 import de.documan.domain.MasterItem;
 import de.documan.domain.MasterKind;
+import de.documan.service.CategoryPaths;
+import de.documan.service.ChangeLog;
 
-/** Absendernamen, Dokumenttypen, Tags und Kategorien teilen sich Aufbau und Abfragen. */
+/**
+ * Absendernamen, Dokumenttypen, Tags und Kategorien teilen sich Aufbau und Abfragen. Anlegen, Ändern und Löschen
+ * landen im Änderungslog.
+ */
 @Repository
 public class MasterRepository {
 
     private final JdbcClient jdbc;
+    private final ChangeLog changes;
 
-    public MasterRepository(JdbcClient jdbc) {
+    public MasterRepository(JdbcClient jdbc, ChangeLog changes) {
         this.jdbc = jdbc;
+        this.changes = changes;
+    }
+
+    private static String label(MasterKind kind, String name) {
+        return kind.singular() + " „" + name + "“";
+    }
+
+    private String categoryLabel(Long id) {
+        return id == null ? "" : new CategoryPaths(categories()).label(id);
     }
 
     private static String columns(MasterKind kind) {
@@ -74,20 +89,30 @@ public class MasterRepository {
 
     public long insert(MasterKind kind, String name, Algorithm algorithm, String match, boolean ignoreCase,
             String color) {
+        long id;
         if (kind.hasColor()) {
-            return jdbc.sql("INSERT INTO tag (name, algorithm, match_text, ignore_case, color) "
+            id = jdbc.sql("INSERT INTO tag (name, algorithm, match_text, ignore_case, color) "
                     + "VALUES (?, ?, ?, ?, ?) RETURNING id")
                     .params(name, algorithm.value(), match, ignoreCase, color)
                     .query(Long.class).single();
+        } else {
+            id = jdbc.sql("INSERT INTO " + kind.table() + " (name, algorithm, match_text, ignore_case) "
+                    + "VALUES (?, ?, ?, ?) RETURNING id")
+                    .params(name, algorithm.value(), match, ignoreCase)
+                    .query(Long.class).single();
         }
-        return jdbc.sql("INSERT INTO " + kind.table() + " (name, algorithm, match_text, ignore_case) "
-                + "VALUES (?, ?, ?, ?) RETURNING id")
-                .params(name, algorithm.value(), match, ignoreCase)
-                .query(Long.class).single();
+        changes.record(ChangeLog.MASTER, "angelegt", id, label(kind, name));
+        return id;
+    }
+
+    private static String rule(Algorithm algorithm, String match, boolean ignoreCase) {
+        return algorithm == Algorithm.NONE || match.isBlank() ? "keine"
+                : algorithm.value() + ": " + match + (ignoreCase ? "" : " (Groß-/Kleinschreibung beachten)");
     }
 
     public void update(MasterKind kind, long id, String name, Algorithm algorithm, String match, boolean ignoreCase,
             String color) {
+        Optional<MasterItem> before = find(kind, id);
         if (kind.hasColor()) {
             jdbc.sql("UPDATE tag SET name = ?, algorithm = ?, match_text = ?, ignore_case = ?, color = ? WHERE id = ?")
                     .params(name, algorithm.value(), match, ignoreCase, color, id).update();
@@ -96,6 +121,15 @@ public class MasterRepository {
                     + " SET name = ?, algorithm = ?, match_text = ?, ignore_case = ? WHERE id = ?")
                     .params(name, algorithm.value(), match, ignoreCase, id).update();
         }
+        before.ifPresent(old -> {
+            String label = label(kind, name);
+            changes.record(ChangeLog.MASTER, "geändert", id, label, "Name", old.name(), name);
+            changes.record(ChangeLog.MASTER, "geändert", id, label, "Regel",
+                    rule(old.algorithm(), old.match(), old.ignoreCase()), rule(algorithm, match, ignoreCase));
+            if (kind.hasColor()) {
+                changes.record(ChangeLog.MASTER, "geändert", id, label, "Farbe", old.color(), color);
+            }
+        });
     }
 
     public void delete(MasterKind kind, long id) {
@@ -103,7 +137,9 @@ public class MasterRepository {
             deleteCategory(id);
             return;
         }
+        Optional<MasterItem> before = find(kind, id);
         jdbc.sql("DELETE FROM " + kind.table() + " WHERE id = ?").param(id).update();
+        before.ifPresent(old -> changes.record(ChangeLog.MASTER, "gelöscht", id, label(kind, old.name())));
     }
 
     public List<Long> documentIds(MasterKind kind, long id) {
@@ -125,10 +161,15 @@ public class MasterRepository {
     /** Legt eine Kategorie an (id null) oder ändert Name und übergeordnete Kategorie. Gibt die ID zurück. */
     public long saveCategory(Long id, String name, Long parentId) {
         if (id == null) {
-            return jdbc.sql("INSERT INTO category (name, parent_id) VALUES (?, ?) RETURNING id").params(name, parentId)
-                    .query(Long.class).single();
+            long created = jdbc.sql("INSERT INTO category (name, parent_id) VALUES (?, ?) RETURNING id")
+                    .params(name, parentId).query(Long.class).single();
+            changes.record(ChangeLog.MASTER, "angelegt", created, label(MasterKind.CATEGORY, categoryLabel(created)));
+            return created;
         }
+        String before = categoryLabel(id);
         jdbc.sql("UPDATE category SET name = ?, parent_id = ? WHERE id = ?").params(name, parentId, id).update();
+        String after = categoryLabel(id);
+        changes.record(ChangeLog.MASTER, "geändert", id, label(MasterKind.CATEGORY, after), "Pfad", before, after);
         return id;
     }
 
@@ -150,11 +191,16 @@ public class MasterRepository {
                     ORDER BY id LIMIT 1
                     """)
                     .params(current, shortened).query(Long.class).optional();
-            parent = existing.orElseGet(() -> jdbc.sql("""
-                    INSERT INTO category (name, parent_id) VALUES (?, ?)
-                    ON CONFLICT (parent_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id
-                    """)
-                    .params(shortened, current).query(Long.class).single());
+            parent = existing.orElseGet(() -> {
+                long created = jdbc.sql("""
+                        INSERT INTO category (name, parent_id) VALUES (?, ?)
+                        ON CONFLICT (parent_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id
+                        """)
+                        .params(shortened, current).query(Long.class).single();
+                changes.record(ChangeLog.MASTER, "angelegt", created,
+                        label(MasterKind.CATEGORY, categoryLabel(created)));
+                return created;
+            });
         }
         return Optional.ofNullable(parent);
     }
@@ -164,12 +210,15 @@ public class MasterRepository {
      * bleibt ihre übrige Einordnung erhalten.
      */
     public void deleteCategory(long id) {
+        String before = categoryLabel(id);
         Long parent = jdbc.sql("SELECT parent_id FROM category WHERE id = ?").param(id)
                 .query((row, index) -> Rows.nullableLong(row, "parent_id")).optional().orElse(null);
         jdbc.sql("UPDATE category SET parent_id = ? WHERE parent_id = ?").params(parent, id).update();
         jdbc.sql("UPDATE document_type SET category_id = ? WHERE category_id = ?").params(parent, id).update();
         jdbc.sql("UPDATE document SET category_id = ? WHERE category_id = ?").params(parent, id).update();
-        jdbc.sql("DELETE FROM category WHERE id = ?").param(id).update();
+        if (jdbc.sql("DELETE FROM category WHERE id = ?").param(id).update() > 0) {
+            changes.record(ChangeLog.MASTER, "gelöscht", id, label(MasterKind.CATEGORY, before));
+        }
     }
 
     /** Die Kategorie eines Dokumenttyps, leer ohne. */
@@ -181,7 +230,10 @@ public class MasterRepository {
 
     /** Ordnet einen Dokumenttyp einer Kategorie zu. null nimmt ihn heraus. */
     public void setCategory(long typeId, Long categoryId) {
+        String before = categoryLabel(categoryOf(typeId).orElse(null));
         jdbc.sql("UPDATE document_type SET category_id = ? WHERE id = ?").params(categoryId, typeId).update();
+        find(MasterKind.DOCUMENT_TYPE, typeId).ifPresent(type -> changes.record(ChangeLog.MASTER, "geändert", typeId,
+                label(MasterKind.DOCUMENT_TYPE, type.name()), "Kategorie", before, categoryLabel(categoryId)));
     }
 
     /** Kategorie je Dokumenttyp, nur für Typen mit Kategorie. */

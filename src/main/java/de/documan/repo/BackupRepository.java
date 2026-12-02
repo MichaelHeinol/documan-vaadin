@@ -17,6 +17,7 @@ import de.documan.domain.BackupSettings;
 import de.documan.domain.Choice;
 import de.documan.domain.RunKind;
 import de.documan.domain.RunStatus;
+import de.documan.service.ChangeLog;
 
 @Repository
 public class BackupRepository {
@@ -24,9 +25,11 @@ public class BackupRepository {
     private static final int SINGLETON_ID = 1;
 
     private final JdbcClient jdbc;
+    private final ChangeLog changes;
 
-    public BackupRepository(JdbcClient jdbc) {
+    public BackupRepository(JdbcClient jdbc, ChangeLog changes) {
         this.jdbc = jdbc;
+        this.changes = changes;
     }
 
     private static BackupRun map(ResultSet row) throws SQLException {
@@ -50,7 +53,7 @@ public class BackupRepository {
     }
 
     public void saveSettings(BackupSettings settings) {
-        loadSettings();
+        BackupSettings before = loadSettings();
         jdbc.sql("""
                 UPDATE backup_settings
                 SET enabled = ?, frequency = ?, weekday = ?, time = ?, folder = ?, keep = ?, last_scheduled = ?
@@ -59,6 +62,23 @@ public class BackupRepository {
                 .params(settings.enabled(), settings.frequency().value(), settings.weekday(), settings.time(),
                         settings.folder(), settings.keep(), Rows.timestamp(settings.lastScheduled()), SINGLETON_ID)
                 .update();
+        String label = "Datensicherung";
+        String area = ChangeLog.SETTINGS;
+        changes.record(area, "geändert", null, label, "Automatisch", before.enabled() ? "ja" : "nein",
+                settings.enabled() ? "ja" : "nein");
+        changes.record(area, "geändert", null, label, "Zeitplan", schedule(before), schedule(settings));
+        changes.record(area, "geändert", null, label, "Zielordner", before.folder(), settings.folder());
+        changes.record(area, "geändert", null, label, "Aufbewahren", String.valueOf(before.keep()),
+                String.valueOf(settings.keep()));
+    }
+
+    private static final List<String> WEEKDAYS = List.of("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag",
+            "Samstag", "Sonntag");
+
+    private static String schedule(BackupSettings settings) {
+        String day = settings.frequency() == BackupFrequency.WEEKLY && settings.weekday() >= 0
+                && settings.weekday() < WEEKDAYS.size() ? " " + WEEKDAYS.get(settings.weekday()) : "";
+        return settings.frequency().label() + day + " " + settings.time();
     }
 
     public void setLastScheduled(Instant at) {

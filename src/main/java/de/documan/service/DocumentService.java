@@ -1,9 +1,14 @@
 package de.documan.service;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.springframework.stereotype.Service;
 
@@ -16,9 +21,14 @@ import de.documan.repo.AiRepository;
 import de.documan.repo.DocumentRepository;
 import de.documan.repo.MasterRepository;
 
-/** Änderungen an Dokumenten aus der Oberfläche. Jede davon hält den Suchindex aktuell. */
+/**
+ * Änderungen an Dokumenten aus der Oberfläche. Jede davon hält den Suchindex aktuell und landet im Änderungslog,
+ * je geändertem Feld mit dem Wert davor und danach.
+ */
 @Service
 public class DocumentService {
+
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     private final DocumentRepository documents;
     private final MasterRepository master;
@@ -26,15 +36,68 @@ public class DocumentService {
     private final MediaStore media;
     private final DocuManProperties properties;
     private final AiRepository ai;
+    private final ChangeLog changes;
 
     public DocumentService(DocumentRepository documents, MasterRepository master, Reindexer reindexer,
-            MediaStore media, DocuManProperties properties, AiRepository ai) {
+            MediaStore media, DocuManProperties properties, AiRepository ai, ChangeLog changes) {
         this.ai = ai;
         this.documents = documents;
         this.master = master;
         this.reindexer = reindexer;
         this.media = media;
         this.properties = properties;
+        this.changes = changes;
+    }
+
+    /** Die Angaben eines Dokuments, wie das Änderungslog sie vergleicht. */
+    static Map<String, String> fields(Document document, CategoryPaths paths) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("Titel", document.title());
+        fields.put("Absendername", text(document.correspondentName()));
+        fields.put("Dokumenttyp", text(document.documentTypeName()));
+        fields.put("Kategorie", paths.label(document.categoryId()));
+        fields.put("Dokumentdatum", document.documentDate() == null ? "" : document.documentDate().format(DATE));
+        fields.put("Tags", String.join(", ", document.tags().stream().map(MasterItem::name).sorted().toList()));
+        fields.put("Notizen", text(document.notes()));
+        fields.put("Eingespielt von", text(document.addedBy()));
+        fields.put("Ablage", document.inbox() ? "Im Eingang" : "Abgelegt");
+        fields.put("Status", document.status().label());
+        return fields;
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value;
+    }
+
+    private Map<Long, Map<String, String>> snapshot(Collection<Long> ids) {
+        CategoryPaths paths = new CategoryPaths(master.categories());
+        Map<Long, Map<String, String>> all = new LinkedHashMap<>();
+        for (long id : ids) {
+            documents.find(id).ifPresent(document -> all.put(id, fields(document, paths)));
+        }
+        return all;
+    }
+
+    /** Führt die Änderung aus und schreibt danach je geändertem Feld einen Eintrag ins Änderungslog. */
+    private <T> T track(Collection<Long> ids, Supplier<T> change) {
+        Map<Long, Map<String, String>> before = snapshot(ids);
+        T result = change.get();
+        Map<Long, Map<String, String>> after = snapshot(ids);
+        before.forEach((id, old) -> {
+            Map<String, String> now = after.get(id);
+            if (now != null) {
+                old.forEach((field, value) -> changes.record(ChangeLog.DOCUMENT, "geändert", id, now.get("Titel"),
+                        field, value, now.get(field)));
+            }
+        });
+        return result;
+    }
+
+    private void track(Collection<Long> ids, Runnable change) {
+        track(ids, () -> {
+            change.run();
+            return null;
+        });
     }
 
     /** Absendername, Typ oder Datum haben sich geändert: Der Titel wird neu gebildet, die Dateien ziehen um. */
@@ -50,24 +113,28 @@ public class DocumentService {
     /** Absendername und Typ sind Freitext: Unbekannte Namen werden neu angelegt. */
     public void update(long id, String title, String correspondentName, String documentTypeName, LocalDate date,
             String addedBy, String notes, List<Long> tagIds, String newTags) {
-        documents.updateMetadata(id, title, masterId(MasterKind.CORRESPONDENT, correspondentName),
-                masterId(MasterKind.DOCUMENT_TYPE, documentTypeName), date, addedBy, notes);
-        Set<Long> tags = new LinkedHashSet<>(tagIds);
-        for (String name : newTags.split(",")) {
-            master.getOrCreate(MasterKind.TAG, name).map(MasterItem::id).ifPresent(tags::add);
-        }
-        documents.setTags(id, tags);
-        // Mit dem Speichern gelten auch die Angaben der KI als bestätigt.
-        ai.confirm(List.of(id));
-        renamed(List.of(id));
+        track(List.of(id), () -> {
+            documents.updateMetadata(id, title, masterId(MasterKind.CORRESPONDENT, correspondentName),
+                    masterId(MasterKind.DOCUMENT_TYPE, documentTypeName), date, addedBy, notes);
+            Set<Long> tags = new LinkedHashSet<>(tagIds);
+            for (String name : newTags.split(",")) {
+                master.getOrCreate(MasterKind.TAG, name).map(MasterItem::id).ifPresent(tags::add);
+            }
+            documents.setTags(id, tags);
+            // Mit dem Speichern gelten auch die Angaben der KI als bestätigt.
+            ai.confirm(List.of(id));
+            renamed(List.of(id));
+        });
         reindexer.reindex(id);
     }
 
     /** Setzt die eigene Kategorie, null übernimmt die des Dokumenttyps. Die Dateien ziehen danach um. */
     public void setCategory(Long[] ids, Long categoryId) {
-        documents.setCategory(ids, categoryId);
-        ai.confirmField(List.of(ids), AiRepository.CATEGORY);
-        documents.requestFileSync(ids);
+        track(List.of(ids), () -> {
+            documents.setCategory(ids, categoryId);
+            ai.confirmField(List.of(ids), AiRepository.CATEGORY);
+            documents.requestFileSync(ids);
+        });
         reindexer.reindex(List.of(ids));
     }
 
@@ -80,6 +147,21 @@ public class DocumentService {
         return documents.page(inbox, "d.added, d.id", List.of(), 1, 0).stream().findFirst();
     }
 
+    /** Nimmt Dokumente aus dem Eingang. Gibt die Zahl der abgelegten zurück. */
+    public int file(List<Long> ids) {
+        return track(ids, () -> documents.setFiled(ids.toArray(Long[]::new)));
+    }
+
+    /** Fehlgeschlagene Dokumente gelten danach als fertig. Gibt ihre Zahl zurück. */
+    public int acceptFailed(List<Long> ids) {
+        return track(ids, () -> documents.acceptFailed(ids.toArray(Long[]::new)));
+    }
+
+    /** Stellt Dokumente zur erneuten Verarbeitung ein. Gibt ihre Zahl zurück. */
+    public int requeue(List<Long> ids) {
+        return track(ids, () -> documents.requeue(ids.toArray(Long[]::new)));
+    }
+
     /** Dokumente in Verarbeitung bleiben erhalten. Gibt zurück, ob gelöscht wurde. */
     public boolean delete(Document document) {
         if (document.status() == DocumentStatus.PROCESSING) {
@@ -87,6 +169,7 @@ public class DocumentService {
         }
         documents.delete(document.id());
         media.deleteFiles(document);
+        changes.record(ChangeLog.DOCUMENT, "gelöscht", document.id(), document.title());
         return true;
     }
 
@@ -102,48 +185,60 @@ public class DocumentService {
     }
 
     public void setCorrespondent(List<Long> ids, String name) {
-        documents.setCorrespondent(ids.toArray(Long[]::new), masterId(MasterKind.CORRESPONDENT, name));
-        ai.confirmField(ids, AiRepository.CORRESPONDENT);
-        renamed(ids);
+        track(ids, () -> {
+            documents.setCorrespondent(ids.toArray(Long[]::new), masterId(MasterKind.CORRESPONDENT, name));
+            ai.confirmField(ids, AiRepository.CORRESPONDENT);
+            renamed(ids);
+        });
         reindexer.reindex(ids);
     }
 
     public void setDocumentType(List<Long> ids, String name) {
-        documents.setDocumentType(ids.toArray(Long[]::new), masterId(MasterKind.DOCUMENT_TYPE, name));
-        ai.confirmField(ids, AiRepository.TYPE);
-        renamed(ids);
+        track(ids, () -> {
+            documents.setDocumentType(ids.toArray(Long[]::new), masterId(MasterKind.DOCUMENT_TYPE, name));
+            ai.confirmField(ids, AiRepository.TYPE);
+            renamed(ids);
+        });
         reindexer.reindex(ids);
     }
 
     public void setDocumentDate(List<Long> ids, LocalDate date) {
-        documents.setDocumentDate(ids.toArray(Long[]::new), date);
-        ai.confirmField(ids, AiRepository.DATE);
-        renamed(ids);
+        track(ids, () -> {
+            documents.setDocumentDate(ids.toArray(Long[]::new), date);
+            ai.confirmField(ids, AiRepository.DATE);
+            renamed(ids);
+        });
         reindexer.reindex(ids);
     }
 
     /** Ergänzt Tags an einem Dokument, vorhandene bleiben. Sie gelten als bestätigt. */
-    public void addTags(long id, java.util.Collection<Long> tagIds) {
-        documents.addTags(id, tagIds);
-        tagIds.forEach(tag -> ai.confirmTag(List.of(id), tag));
+    public void addTags(long id, Collection<Long> tagIds) {
+        track(List.of(id), () -> {
+            documents.addTags(id, tagIds);
+            tagIds.forEach(tag -> ai.confirmTag(List.of(id), tag));
+        });
         reindexer.reindex(id);
     }
 
     public MasterItem addTag(List<Long> ids, String name) {
         MasterItem tag = master.getOrCreate(MasterKind.TAG, name).orElseThrow();
-        for (long id : ids) {
-            documents.addTags(id, List.of(tag.id()));
-        }
-        ai.confirmTag(ids, tag.id());
+        track(ids, () -> {
+            for (long id : ids) {
+                documents.addTags(id, List.of(tag.id()));
+            }
+            ai.confirmTag(ids, tag.id());
+        });
         reindexer.reindex(ids);
         return tag;
     }
 
     public MasterItem removeTag(List<Long> ids, String name) {
         MasterItem tag = master.getOrCreate(MasterKind.TAG, name).orElseThrow();
-        for (long id : ids) {
-            documents.removeTag(id, tag.id());
-        }
+        track(ids, () -> {
+            for (long id : ids) {
+                documents.removeTag(id, tag.id());
+            }
+        });
         reindexer.reindex(ids);
         return tag;
     }

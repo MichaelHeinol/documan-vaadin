@@ -86,9 +86,12 @@ public class IngestService {
     private final ProcessRunner processes;
     private final MasterRepository master;
     private final ImportRejectionRepository rejections;
+    private final ChangeLog changes;
 
     public IngestService(DocuManProperties properties, DocumentRepository documents, Reindexer reindexer,
-            MediaStore media, ProcessRunner processes, MasterRepository master, ImportRejectionRepository rejections) {
+            MediaStore media, ProcessRunner processes, MasterRepository master, ImportRejectionRepository rejections,
+            ChangeLog changes) {
+        this.changes = changes;
         this.rejections = rejections;
         this.master = master;
         this.properties = properties;
@@ -211,6 +214,7 @@ public class IngestService {
         master.categoryChain(options.categoryPath())
                 .ifPresent(category -> documents.setCategory(new Long[] {id}, category));
         reindexer.reindex(id);
+        changes.record(ChangeLog.DOCUMENT, "eingelesen (" + origin.label() + ")", id, title, "Datei", "", filename);
         log.info("Angenommen: {} ({}, {})", filename, mimeType, origin.value());
         return documents.find(id).orElseThrow();
     }

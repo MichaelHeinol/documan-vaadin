@@ -20,6 +20,7 @@ import de.documan.domain.Choice;
 import de.documan.domain.ReportChart;
 import de.documan.domain.ReportSection;
 import de.documan.domain.ReportSettings;
+import de.documan.service.ChangeLog;
 
 /** Die Einstellungen der täglichen Übersicht. Es gibt höchstens einen Datensatz. */
 @Repository
@@ -29,9 +30,11 @@ public class ReportRepository {
 
     private final JdbcClient jdbc;
     private final DocuManProperties properties;
+    private final ChangeLog changes;
 
-    public ReportRepository(JdbcClient jdbc, DocuManProperties properties) {
+    public ReportRepository(JdbcClient jdbc, DocuManProperties properties, ChangeLog changes) {
         this.jdbc = jdbc;
+        this.changes = changes;
         this.properties = properties;
     }
 
@@ -96,5 +99,7 @@ public class ReportRepository {
         for (long id : settings.excluded()) {
             jdbc.sql("INSERT INTO daily_report_excluded (user_id) VALUES (?) ON CONFLICT DO NOTHING").param(id).update();
         }
+        changes.record(ChangeLog.SETTINGS, settings.enabled() ? "geändert (Versand an)"
+                : "geändert (Versand aus)", null, "Übersichtsmail");
     }
 }

@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import de.documan.config.DocuManProperties;
+import de.documan.service.ChangeLog;
 import de.documan.service.DailyReportService;
 import de.documan.service.FilingService;
 import de.documan.service.InboxFolder;
@@ -53,13 +54,15 @@ public class WorkerLoop implements SmartLifecycle {
     private final AiAssignmentService ai;
     private final WorkerRequestRepository requests;
     private final ReviewService review;
+    private final ChangeLog changes;
     private volatile boolean stopping;
     private Thread thread;
 
     public WorkerLoop(DocuManProperties properties, PipelineService pipeline, MailImportService mail,
             BackupService backup, IngestService ingest, FilingService filing, InboxFolder inbox,
             StorageService storage, DailyReportService dailyReport, AiAssignmentService ai,
-            WorkerRequestRepository requests, ReviewService review) {
+            WorkerRequestRepository requests, ReviewService review, ChangeLog changes) {
+        this.changes = changes;
         this.review = review;
         this.requests = requests;
         this.ai = ai;
@@ -161,6 +164,11 @@ public class WorkerLoop implements SmartLifecycle {
                 }
                 if (now - nextStorage >= 0) {
                     storage.measure();
+                    // Die Historie hält 12 Monate.
+                    int purged = changes.purge(Instant.now());
+                    if (purged > 0) {
+                        log.info("{} Einträge der Historie waren älter als 12 Monate und sind gelöscht", purged);
+                    }
                     nextStorage = now + STORAGE_CHECK_NANOS;
                 }
                 // Das Sprachmodell kommt zuletzt: Es ist langsam und soll neue Dokumente nicht aufhalten. Von Hand

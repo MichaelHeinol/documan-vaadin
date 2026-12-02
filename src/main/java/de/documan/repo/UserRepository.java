@@ -11,14 +11,30 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import de.documan.domain.AppUser;
+import de.documan.service.ChangeLog;
 
+/** Benutzerkonten. Anlegen, Ändern und Löschen landen im Änderungslog, Passwörter nur als Vorgang. */
 @Repository
 public class UserRepository {
 
     private final JdbcClient jdbc;
+    private final ChangeLog changes;
 
-    public UserRepository(JdbcClient jdbc) {
+    public UserRepository(JdbcClient jdbc, ChangeLog changes) {
         this.jdbc = jdbc;
+        this.changes = changes;
+    }
+
+    private static String label(String username) {
+        return "Benutzer „" + username + "“";
+    }
+
+    private static String yesNo(boolean value) {
+        return value ? "ja" : "nein";
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value;
     }
 
     private static AppUser map(ResultSet row) throws SQLException {
@@ -51,21 +67,25 @@ public class UserRepository {
     }
 
     public long insert(String username, String passwordHash, boolean superuser, boolean active, String email) {
-        return jdbc.sql("""
+        long id = jdbc.sql("""
                 INSERT INTO app_user (username, password_hash, superuser, active, email) VALUES (?, ?, ?, ?, ?) RETURNING id
                 """)
                 .params(username, passwordHash, superuser, active, email)
                 .query(Long.class).single();
+        changes.record(ChangeLog.USER, superuser ? "als Administrator angelegt" : "angelegt", id, label(username));
+        return id;
     }
 
     /** Noch inaktiv: Erst der Link aus der Bestätigungsmail schaltet das Konto frei. */
     public long insertPending(String username, String passwordHash, String email, String firstName, String lastName) {
-        return jdbc.sql("""
+        long id = jdbc.sql("""
                 INSERT INTO app_user (username, password_hash, superuser, active, email, first_name, last_name, pending_since)
                 VALUES (?, ?, false, false, ?, ?, ?, now()) RETURNING id
                 """)
                 .params(username, passwordHash, email, firstName, lastName)
                 .query(Long.class).single();
+        changes.recordBy(username, ChangeLog.USER, "registriert", id, label(username));
+        return id;
     }
 
     /** Aktive Konten zu einer Adresse. Wartende Registrierungen haben noch kein Passwort. */
@@ -81,6 +101,8 @@ public class UserRepository {
 
     public void confirmPending(long id) {
         jdbc.sql("UPDATE app_user SET active = true, pending_since = NULL WHERE id = ?").param(id).update();
+        find(id).ifPresent(user -> changes.recordBy(user.username(), ChangeLog.USER, "Registrierung bestätigt", id,
+                label(user.username())));
     }
 
     /** Macht Name und Adresse nicht bestätigter Registrierungen wieder frei. */
@@ -90,12 +112,21 @@ public class UserRepository {
 
     /** Schaltet ein Superuser ein wartendes Konto frei, ist die Bestätigung erledigt. */
     public void update(long id, String username, boolean superuser, boolean active, String email) {
+        Optional<AppUser> before = find(id);
         jdbc.sql("""
                 UPDATE app_user SET username = ?, superuser = ?, active = ?, email = ?,
                     pending_since = CASE WHEN ? THEN NULL ELSE pending_since END
                 WHERE id = ?
                 """)
                 .params(username, superuser, active, email, active, id).update();
+        before.ifPresent(old -> {
+            String label = label(username);
+            changes.record(ChangeLog.USER, "geändert", id, label, "Benutzername", old.username(), username);
+            changes.record(ChangeLog.USER, "geändert", id, label, "Administrator", yesNo(old.superuser()),
+                    yesNo(superuser));
+            changes.record(ChangeLog.USER, "geändert", id, label, "Aktiv", yesNo(old.active()), yesNo(active));
+            changes.record(ChangeLog.USER, "geändert", id, label, "E-Mail", text(old.email()), text(email));
+        });
     }
 
     /** Wie DocuMan für einen Benutzer aussieht. */
@@ -115,16 +146,29 @@ public class UserRepository {
     }
 
     public void setNames(long id, String firstName, String lastName) {
+        Optional<AppUser> before = find(id);
         jdbc.sql("UPDATE app_user SET first_name = ?, last_name = ? WHERE id = ?")
                 .params(firstName, lastName, id).update();
+        before.ifPresent(old -> {
+            changes.record(ChangeLog.USER, "geändert", id, label(old.username()), "Vorname", text(old.firstName()),
+                    text(firstName));
+            changes.record(ChangeLog.USER, "geändert", id, label(old.username()), "Nachname", text(old.lastName()),
+                    text(lastName));
+        });
     }
 
     public void setEmail(long id, String email) {
+        Optional<AppUser> before = find(id);
         jdbc.sql("UPDATE app_user SET email = ? WHERE id = ?").params(email, id).update();
+        before.ifPresent(old -> changes.recordBy(old.username(), ChangeLog.USER, "geändert", id,
+                label(old.username()), "E-Mail", text(old.email()), text(email)));
     }
 
+    /** Das Passwort selbst kommt nie ins Log, nur dass es geändert wurde. */
     public void setPassword(long id, String passwordHash) {
         jdbc.sql("UPDATE app_user SET password_hash = ? WHERE id = ?").params(passwordHash, id).update();
+        find(id).ifPresent(user -> changes.recordBy(user.username(), ChangeLog.USER, "Passwort geändert", id,
+                label(user.username())));
     }
 
     public void touchLogin(String username) {
@@ -132,6 +176,8 @@ public class UserRepository {
     }
 
     public void delete(long id) {
+        Optional<AppUser> before = find(id);
         jdbc.sql("DELETE FROM app_user WHERE id = ?").param(id).update();
+        before.ifPresent(old -> changes.record(ChangeLog.USER, "gelöscht", id, label(old.username())));
     }
 }

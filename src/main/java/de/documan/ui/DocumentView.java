@@ -49,11 +49,14 @@ import de.documan.domain.MasterKind;
 import de.documan.repo.ActivityRepository;
 import de.documan.repo.AiRepository;
 import de.documan.repo.DocumentRepository;
+import de.documan.repo.HistoryRepository;
 import de.documan.repo.MasterRepository;
 import de.documan.repo.ReviewRepository;
 import de.documan.service.CategoryPaths;
+import de.documan.service.ChangeLog;
 import de.documan.service.DocumentService;
 import de.documan.service.Filters;
+import de.documan.service.History;
 import de.documan.service.ai.ReviewService;
 import de.documan.web.Fmt;
 import jakarta.annotation.security.PermitAll;
@@ -94,12 +97,15 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
     private final AiRepository ai;
     private AiRepository.Analysis analysis = AiRepository.Analysis.NONE;
     private final ReviewService review;
+    private final HistoryRepository history;
     private ReviewRepository.State reviewState = ReviewRepository.State.NONE;
     private String languageModelProblem = "";
 
     public DocumentView(DocumentRepository documents, DocumentService service, MasterRepository master,
-            Filters filters, ActivityRepository activities, Fmt fmt, AiRepository ai, ReviewService review) {
+            Filters filters, ActivityRepository activities, Fmt fmt, AiRepository ai, ReviewService review,
+            HistoryRepository history) {
         this.review = review;
+        this.history = history;
         this.ai = ai;
         this.documents = documents;
         this.service = service;
@@ -239,6 +245,20 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
             Details text = new Details("Erkannter Text", new Pre(document.content()));
             text.addClassName("fold");
             side.add(text);
+        }
+        List<HistoryRepository.ChangeEvent> events = history.changesOf(ChangeLog.DOCUMENT, document.id(),
+                History.DOCUMENT_ENTRIES);
+        if (!events.isEmpty()) {
+            OrderedList entries = new OrderedList();
+            entries.setClassName("history-list");
+            for (HistoryRepository.ChangeEvent event : events) {
+                String when = fmt.dateTime(event.at()) + " · " + event.username();
+                entries.add(new ListItem(Ui.span("history-when", when),
+                        Ui.span("history-what", History.describe(event))));
+            }
+            Details verlauf = new Details("Verlauf", entries);
+            verlauf.addClassName("fold");
+            side.add(verlauf);
         }
         side.add(fileDetails());
         return side;
@@ -738,7 +758,7 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         switch (action) {
             case "accept" -> {
                 // Nach manueller Bearbeitung gilt das Dokument als fertig und zählt nicht mehr als Fehler.
-                if (documents.acceptFailed(new Long[] {id}) > 0) {
+                if (service.acceptFailed(List.of(id)) > 0) {
                     activities.record(username, ActivityKind.FILED, 1);
                     Ui.success("Übernommen. Das Dokument zählt nicht mehr als Fehler.");
                 } else {
@@ -747,7 +767,7 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
                 reload(id);
             }
             case "done" -> {
-                activities.record(username, ActivityKind.FILED, documents.setFiled(new Long[] {id}));
+                activities.record(username, ActivityKind.FILED, service.file(List.of(id)));
                 var next = service.nextInInbox(id);
                 if (next.isPresent()) {
                     Ui.success("Abgelegt. Weiter mit dem nächsten Dokument.");
@@ -774,7 +794,7 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
     }
 
     private void reprocess() {
-        if (documents.requeue(new Long[] {document.id()}) > 0) {
+        if (service.requeue(List.of(document.id())) > 0) {
             Ui.info("Das Dokument wird erneut verarbeitet.");
         } else {
             Ui.warning("Das Dokument wird gerade schon verarbeitet.");

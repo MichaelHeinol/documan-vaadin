@@ -584,11 +584,11 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
                 Ui.success(deleted + " Dokument(e) gelöscht.");
             }
             case "done" -> {
-                int filed = documents.setFiled(array);
+                int filed = service.file(ids);
                 activities.record(username, ActivityKind.FILED, filed);
                 Ui.success(filed + " Dokument(e) abgelegt.");
             }
-            case "reprocess" -> Ui.info(documents.requeue(array) + " Dokument(e) werden erneut verarbeitet.");
+            case "reprocess" -> Ui.info(service.requeue(ids) + " Dokument(e) werden erneut verarbeitet.");
             case "review" -> {
                 int requested = review.request(ids, username);
                 Ui.info(requested + " Dokument(e) werden im Hintergrund geprüft. Die Vorschläge bestätigen Sie je "
@@ -622,7 +622,7 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
                                 + " Dokument(e) gesetzt.");
             }
             case "accept" -> {
-                int accepted = documents.acceptFailed(array);
+                int accepted = service.acceptFailed(ids);
                 activities.record(username, ActivityKind.FILED, accepted);
                 Ui.success(accepted + " fehlgeschlagene(s) Dokument(e) übernommen.");
             }

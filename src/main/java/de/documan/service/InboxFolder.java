@@ -55,9 +55,11 @@ public class InboxFolder {
     private final JdbcClient jdbc;
     private final BackupRepository runs;
     private final TransactionTemplate transaction;
+    private final ChangeLog changes;
 
     public InboxFolder(DocuManProperties properties, JdbcClient jdbc, BackupRepository runs,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, ChangeLog changes) {
+        this.changes = changes;
         this.properties = properties;
         this.jdbc = jdbc;
         this.runs = runs;
@@ -278,8 +280,11 @@ public class InboxFolder {
     }
 
     public void add(String value) {
-        jdbc.sql("INSERT INTO consume_folder (folder) VALUES (?) ON CONFLICT (folder) DO NOTHING")
-                .param(clean(value)).update();
+        String folder = clean(value);
+        if (jdbc.sql("INSERT INTO consume_folder (folder) VALUES (?) ON CONFLICT (folder) DO NOTHING")
+                .param(folder).update() > 0) {
+            changes.record(ChangeLog.SETTINGS, "hinzugefügt", null, "Eingangsordner „" + folder + "“");
+        }
     }
 
     /** Beendet die Überwachung eines Ordners und gibt ihn zurück. Seine Dateien bleiben liegen. */
@@ -293,6 +298,7 @@ public class InboxFolder {
                 throw new InboxFolderException("Ein Eingangsordner muss bleiben.");
             }
             jdbc.sql("DELETE FROM consume_folder WHERE id = ?").param(id).update();
+            changes.record(ChangeLog.SETTINGS, "entfernt", null, "Eingangsordner „" + entry.folder() + "“");
             return entry.folder();
         });
     }

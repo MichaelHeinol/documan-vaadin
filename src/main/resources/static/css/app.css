@@ -462,6 +462,24 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .review-problem { margin: 8px 0 0; color: var(--ink-2); font-size: 13.5px; overflow-wrap: anywhere; }
 .review-problem strong, .review-problem .strong { color: var(--warning); }
 
+/* Historie */
+.history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.history-filters .field { min-width: 180px; }
+.history-table td { vertical-align: top; }
+.history-change { overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+.history-outcome {
+  display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  font-size: 12.5px; font-weight: 600;
+}
+.history-outcome.failed { background: var(--danger-soft); color: var(--danger); }
+.history-outcome.logout { background: var(--surface-2); color: var(--ink-2); }
+.history-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.history-list li { display: grid; gap: 1px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.history-list li:last-child { padding-bottom: 0; border-bottom: 0; }
+.history-when { color: var(--ink-3); font-size: 12.5px; }
+.history-what { color: var(--ink); overflow-wrap: anywhere; }
+
 .notice, .status-note {
   display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 11px 14px;
   border-radius: var(--radius-2); background: var(--accent-soft); color: var(--ink);
