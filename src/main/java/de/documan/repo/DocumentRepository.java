@@ -434,6 +434,7 @@ public class DocumentRepository {
                     (SELECT coalesce(current_document_id, 0) FROM ai_status WHERE id = 1),
                     (SELECT concat_ws('-', count(*), count(checked_at), max(checked_at)) FROM document_review),
                     (SELECT count(*) FROM document WHERE file_sync_pending),
+                    (SELECT count(*) FROM document WHERE vision_pending),
                     (SELECT handled_at FROM worker_request WHERE kind = 'consume'))
                 """).query(String.class).single();
     }

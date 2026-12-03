@@ -115,6 +115,53 @@ public class OllamaClient {
         }
     }
 
+    /** Das Modell kann keine Bilder lesen. Ein erneuter Versuch hilft nicht, nur ein anderes Modell. */
+    public static class NoVisionException extends IOException {
+        public NoVisionException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Lässt das Modell den Text einer Seite vom Bild ablesen und gibt ihn als Klartext zurück. Dafür braucht es
+     * ein Modell mit Bildverständnis, etwa qwen3.5.
+     */
+    public String readImage(String prompt, byte[] image) throws IOException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", properties.getOllamaModel());
+        body.put("stream", false);
+        body.put("think", false);
+        body.put("options", Map.of("temperature", 0, "num_ctx", properties.getOllamaContext()));
+        body.put("messages", List.of(Map.of("role", "user", "content", prompt,
+                "images", List.of(java.util.Base64.getEncoder().encodeToString(image)))));
+        Duration timeout = Duration.ofSeconds(properties.getOllamaTimeoutSeconds());
+        HttpResponse<String> response = post("/api/chat", body, timeout);
+        if (response.statusCode() == 404 && response.body().contains("not found")) {
+            pull();
+            response = post("/api/chat", body, timeout);
+        }
+        if (response.statusCode() == 400 && response.body().contains("thinking")) {
+            body.remove("think");
+            response = post("/api/chat", body, timeout);
+        }
+        String lower = response.body().toLowerCase(java.util.Locale.ROOT);
+        if (response.statusCode() != 200 && lower.contains("image")
+                && (lower.contains("support") || lower.contains("vision"))) {
+            throw new NoVisionException("Das Modell " + properties.getOllamaModel() + " kann keine Bilder lesen: "
+                    + abbreviate(response.body()));
+        }
+        if (response.statusCode() != 200) {
+            throw new UnavailableException("Ollama antwortet mit " + response.statusCode() + ": "
+                    + abbreviate(response.body()));
+        }
+        try {
+            String content = JSON.readTree(response.body()).path("message").path("content").asString("");
+            return content.replaceAll("(?s)<think>.*?</think>", "").strip();
+        } catch (JacksonException invalid) {
+            throw new UnavailableException("Ollama antwortet unverständlich: " + abbreviate(response.body()));
+        }
+    }
+
     /**
      * Das JSON-Objekt aus der Antwort. Manche Modelle stellen trotz Schema Überlegungen ({@code <think>…</think>})
      * oder einen Markdown-Rahmen davor.

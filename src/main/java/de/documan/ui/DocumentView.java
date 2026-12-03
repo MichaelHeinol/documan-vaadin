@@ -52,11 +52,13 @@ import de.documan.repo.DocumentRepository;
 import de.documan.repo.HistoryRepository;
 import de.documan.repo.MasterRepository;
 import de.documan.repo.ReviewRepository;
+import de.documan.repo.VisionRepository;
 import de.documan.service.CategoryPaths;
 import de.documan.service.ChangeLog;
 import de.documan.service.DocumentService;
 import de.documan.service.Filters;
 import de.documan.service.History;
+import de.documan.service.ai.AiAssignmentService;
 import de.documan.service.ai.ReviewService;
 import de.documan.web.Fmt;
 import jakarta.annotation.security.PermitAll;
@@ -100,10 +102,15 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
     private final HistoryRepository history;
     private ReviewRepository.State reviewState = ReviewRepository.State.NONE;
     private String languageModelProblem = "";
+    private final VisionRepository vision;
+    private final AiAssignmentService assignment;
+    private VisionRepository.State reading = VisionRepository.State.NONE;
 
     public DocumentView(DocumentRepository documents, DocumentService service, MasterRepository master,
             Filters filters, ActivityRepository activities, Fmt fmt, AiRepository ai, ReviewService review,
-            HistoryRepository history) {
+            HistoryRepository history, VisionRepository vision, AiAssignmentService assignment) {
+        this.vision = vision;
+        this.assignment = assignment;
         this.review = review;
         this.history = history;
         this.ai = ai;
@@ -149,6 +156,7 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
             if (fresh.version() != document.version() || fresh.status() != document.status()
                     || !fresh.original().equals(document.original())
                     || ai.analysis(fresh.id()) != analysis || review.state(fresh.id()) != reviewState
+                    || !vision.state(fresh.id()).equals(reading)
                     || reviewState == ReviewRepository.State.WAITING
                             && !review.languageModelProblem().orElse("").equals(languageModelProblem)) {
                 document = fresh;
@@ -199,14 +207,36 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         back.setClassName("back-link");
         side.add(back, new H1(document.title()));
 
+        reading = vision.state(document.id());
         if (document.isFailed()) {
             Div note = Ui.div("status-note failed");
             note.add(new Span(Ui.span("strong", "Verarbeitung fehlgeschlagen."),
                     new Span(" " + document.error())));
+            if (reading.running()) {
+                note.add(new Paragraph(Ui.span("strong", "Die KI liest die Seiten gerade selbst."), new Span(" Das "
+                        + "dauert je Seite einige Minuten. Findet sie Text, wird das Dokument fertig verarbeitet und die "
+                        + "Seite zeigt es von selbst.")));
+            } else if (reading.pending()) {
+                note.add(new Paragraph(Ui.span("strong", "Die KI liest die Seiten bald selbst."), new Span(" Sie ist "
+                        + "dran, sobald neue Dokumente verarbeitet sind. Findet sie Text, wird das Dokument fertig "
+                        + "verarbeitet.")));
+            }
             note.add(Ui.paragraph("", "Ergänzen Sie die Angaben selbst und übernehmen Sie das Dokument, oder lassen Sie es "
                     + "erneut verarbeiten."));
-            note.add(Ui.secondary("Erneut verarbeiten", this::reprocess));
+            Div buttons = Ui.div("actions", Ui.secondary("Erneut verarbeiten", this::reprocess));
+            if (document.content().isEmpty() && !reading.pending() && assignment.languageModelConfigured()) {
+                Button read = Ui.secondary("Text von der KI lesen lassen", this::requestReading);
+                read.setPrefixComponent(Ui.span("ai-badge", "KI"));
+                buttons.add(read);
+            }
+            note.add(buttons);
             side.add(note);
+        } else if (document.isDone() && reading.textByAi()) {
+            side.add(Ui.div("status-note ai-note", Ui.span("strong", "Text von der KI gelesen."),
+                    new Span(" Die Texterkennung ist gescheitert" + (reading.ocrProblem().isEmpty() ? ""
+                            : " (" + reading.ocrProblem() + ")") + ", deshalb hat die KI die ersten Seiten selbst "
+                            + "gelesen. Der Text kann Lesefehler enthalten, eine durchsuchbare PDF-Fassung gibt es "
+                            + "nicht.")));
         } else if (!document.isFinished()) {
             side.add(Ui.div("status-note", new Span(document.status().label() + ": Text und Vorschau erscheinen "
                     + "automatisch. Bis dahin lassen sich die Angaben nicht bearbeiten.")));
@@ -231,7 +261,8 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
         }
         review.result(document).ifPresent(result -> side.add(reviewSection(result)));
         // Während einer Prüfung meldet auch die KI-Analyse dieses Dokument, deren Hinweis steht dann schon da.
-        if (analysis == AiRepository.Analysis.RUNNING && reviewState != ReviewRepository.State.RUNNING) {
+        if (analysis == AiRepository.Analysis.RUNNING && reviewState != ReviewRepository.State.RUNNING
+                && !reading.running()) {
             side.add(Ui.div("status-note ai-note", new Span("KI-Analyse läuft: Das Sprachmodell ergänzt gerade fehlende "
                     + "Angaben. Die Seite zeigt sie, sobald es fertig ist.")));
         } else if (analysis == AiRepository.Analysis.WAITING) {
@@ -791,6 +822,18 @@ public class DocumentView extends Div implements BeforeEnterObserver, HasDynamic
             document = fresh;
             render();
         });
+    }
+
+    /** Die KI soll die Seiten eines fehlgeschlagenen Dokuments selbst lesen. */
+    private void requestReading() {
+        if (vision.request(List.of(document.id())) > 0) {
+            Ui.info("Die KI liest die Seiten im Hintergrund. Das dauert je Seite einige Minuten, die Seite zeigt das "
+                    + "Ergebnis von selbst.");
+        } else {
+            Ui.warning("Die KI liest nur fehlgeschlagene Dokumente ohne Text.");
+        }
+        reload(document.id());
+        MainLayout.current().ifPresent(MainLayout::refreshNow);
     }
 
     private void reprocess() {

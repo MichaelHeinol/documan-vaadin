@@ -27,6 +27,7 @@ import de.documan.domain.MasterKind;
 import de.documan.repo.DocumentRepository;
 import de.documan.repo.DocumentRepository.Processed;
 import de.documan.repo.MasterRepository;
+import de.documan.repo.VisionRepository;
 import de.documan.service.ai.AiAssignmentService;
 
 /** Macht aus einem Original ein durchsuchbares Dokument. */
@@ -55,9 +56,12 @@ public class PipelineService {
     private final MediaStore media;
     private final ProcessRunner processes;
     private final AiAssignmentService ai;
+    private final VisionRepository vision;
 
     public PipelineService(DocuManProperties properties, DocumentRepository documents, MasterRepository master,
-            Reindexer reindexer, MediaStore media, ProcessRunner processes, AiAssignmentService ai) {
+            Reindexer reindexer, MediaStore media, ProcessRunner processes, AiAssignmentService ai,
+            VisionRepository vision) {
+        this.vision = vision;
         this.ai = ai;
         this.properties = properties;
         this.documents = documents;
@@ -131,7 +135,46 @@ public class PipelineService {
         return result.exitCode() == 0 && Files.exists(thumbnail) ? thumbnail : null;
     }
 
-    private Path preparePdf(Document document, Path source, Path workspace) throws ProcessingException {
+    /** Erzeugt das Vorschaubild aus der ersten Seite und gibt seinen Pfad zurück, sonst den bisherigen. */
+    public String storeThumbnail(Document document, Path pdf, Path workspace) throws IOException {
+        Path image = renderThumbnail(pdf, workspace.resolve("thumbnail"));
+        if (image == null) {
+            return document.thumbnail();
+        }
+        return media.storeGenerated(image, "thumbnails/" + document.originalFolder() + "/"
+                + FileNames.stem(document.original()) + ".jpg");
+    }
+
+    /** Die ersten Seiten als JPEG-Bilder, die längere Seite höchstens {@code size} Pixel, in Seitenfolge. */
+    public List<Path> renderPages(Path pdf, Path workspace, int pages, int size) throws IOException {
+        Path folder = Files.createDirectories(workspace.resolve("pages"));
+        var result = processes.run(List.of(
+                "pdftoppm",
+                "-jpeg",
+                "-jpegopt", "quality=85",
+                "-f", "1",
+                "-l", String.valueOf(pages),
+                "-scale-to", String.valueOf(size),
+                pdf.toString(),
+                folder.resolve("seite").toString()), THUMBNAIL_TIMEOUT.multipliedBy(pages));
+        if (result.exitCode() != 0) {
+            return List.of();
+        }
+        // pdftoppm nummeriert je nach Seitenzahl mit führenden Nullen, seite-1.jpg oder seite-01.jpg.
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.filter(file -> file.getFileName().toString().endsWith(".jpg"))
+                    .sorted(Comparator.comparingInt(PipelineService::pageNumber)).toList();
+        }
+    }
+
+    private static int pageNumber(Path file) {
+        String name = file.getFileName().toString();
+        String digits = name.substring(name.lastIndexOf('-') + 1, name.lastIndexOf('.'));
+        return digits.matches("\\d+") ? Integer.parseInt(digits) : Integer.MAX_VALUE;
+    }
+
+    /** Das Original als PDF: PDFs, wie sie sind, Bilder umgewandelt in den Arbeitsordner. */
+    public Path preparePdf(Document document, Path source, Path workspace) throws ProcessingException {
         if (document.isPdf()) {
             return source;
         }
@@ -165,7 +208,7 @@ public class PipelineService {
                 List<String> recognized = extractPdfPages(output);
                 pages = recognized != null ? recognized : pages;
             } else if (pages.stream().allMatch(String::isBlank)) {
-                throw new ProcessingException("OCR fehlgeschlagen: " + problem);
+                throw new OcrFailedException(problem);
             } else {
                 // Z. B. digital signierte PDFs: Vorhandener Text reicht, Original bleibt maßgeblich.
                 log.warn("OCR für {} übersprungen: {}", document.originalFilename(), problem);
@@ -179,11 +222,7 @@ public class PipelineService {
         if (archivePdf != null) {
             archive = media.storeGenerated(archivePdf, "archive/" + folder + "/" + stem + ".pdf");
         }
-        String thumbnail = document.thumbnail();
-        Path image = renderThumbnail(archivePdf != null ? archivePdf : input, workspace.resolve("thumbnail"));
-        if (image != null) {
-            thumbnail = media.storeGenerated(image, "thumbnails/" + folder + "/" + stem + ".jpg");
-        }
+        String thumbnail = storeThumbnail(document, archivePdf != null ? archivePdf : input, workspace);
         return new PdfResult(String.join("\n\n", pages), pages.size(), archive, thumbnail);
     }
 
@@ -283,9 +322,20 @@ public class PipelineService {
         log.info("Verarbeite #{}: {}", document.id(), document.originalFilename());
         try {
             documents.saveProcessed(document.id(), processDocument(document));
+            vision.clear(document.id());
             ai.afterProcessing(document.id());
             log.info("#{} fertig in {} s", document.id(),
                     String.format("%.1f", (System.nanoTime() - started) / 1e9));
+        } catch (OcrFailedException error) {
+            documents.markFailed(document.id(), error.getMessage());
+            if (ai.languageModelConfigured()) {
+                // Ein Sprachmodell mit Bildverständnis kann die Seiten noch selbst lesen.
+                vision.requestAfterOcr(document.id(), error.problem());
+                log.warn("#{}: Texterkennung gescheitert, die KI liest die Seiten: {}", document.id(),
+                        error.problem());
+            } else {
+                log.warn("#{} fehlgeschlagen: {}", document.id(), error.getMessage());
+            }
         } catch (ProcessingException error) {
             documents.markFailed(document.id(), error.getMessage());
             log.warn("#{} fehlgeschlagen: {}", document.id(), error.getMessage());

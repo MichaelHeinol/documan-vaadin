@@ -45,6 +45,7 @@ import de.documan.repo.DocumentRepository;
 import de.documan.repo.MasterRepository;
 import de.documan.repo.Selection;
 import de.documan.repo.WorkerRequestRepository;
+import de.documan.repo.VisionRepository;
 import de.documan.service.CategoryPaths;
 import de.documan.service.DocumentService;
 import de.documan.service.Filters;
@@ -52,6 +53,7 @@ import de.documan.service.Filters.Applied;
 import de.documan.service.Filters.Facet;
 import de.documan.service.QueryParams;
 import de.documan.service.SearchService;
+import de.documan.service.ai.AiAssignmentService;
 import de.documan.service.ai.ReviewService;
 import de.documan.web.Fmt;
 import jakarta.annotation.security.PermitAll;
@@ -103,13 +105,19 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
     private final WorkerRequestRepository requests;
     private Set<Long> analysing = Set.of();
     private Set<Long> reviewing = Set.of();
+    private Set<Long> reading = Set.of();
+    private final VisionRepository vision;
+    private final AiAssignmentService assignment;
     private final ReviewService review;
     private ComboBox<String> bulkValue;
     private Select<Action> bulkAction;
 
     public DocumentsView(DocumentRepository documents, DocumentService service, MasterRepository master,
             Filters filters, SearchService search, ActivityRepository activities, Fmt fmt, AiRepository ai,
-            WorkerRequestRepository requests, ReviewService review) {
+            WorkerRequestRepository requests, ReviewService review, VisionRepository vision,
+            AiAssignmentService assignment) {
+        this.vision = vision;
+        this.assignment = assignment;
         this.review = review;
         this.ai = ai;
         this.requests = requests;
@@ -247,6 +255,7 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
         }
         analysing = ai.analysing(list.stream().map(Document::id).toList());
         reviewing = review.open(list.stream().map(Document::id).toList());
+        reading = vision.pending(list.stream().map(Document::id).toList());
         list.forEach(document -> docs.add(card(document)));
         add(docs);
 
@@ -374,20 +383,20 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
         boxes.add(box);
         Div check = Ui.div("doc-check", box);
         card.add(check, cardLink(document, fmt, analysing.contains(document.id()),
-                reviewing.contains(document.id())));
+                reviewing.contains(document.id()), reading.contains(document.id())));
         return card;
     }
 
     /** Vorschaubild, Titel, Absender, Datum und Tags eines Dokuments, verlinkt auf seine Seite. */
     static Anchor cardLink(Document document, Fmt fmt) {
-        return cardLink(document, fmt, false, false);
+        return cardLink(document, fmt, false, false, false);
     }
 
     /**
      * Wie cardLink, mit analysing zeigt die Karte, dass die KI-Analyse noch läuft oder wartet, mit reviewing, dass
-     * eine Prüfung der Zuordnung aussteht.
+     * eine Prüfung der Zuordnung aussteht, mit reading, dass die KI die Seiten noch liest.
      */
-    static Anchor cardLink(Document document, Fmt fmt, boolean analysing, boolean reviewing) {
+    static Anchor cardLink(Document document, Fmt fmt, boolean analysing, boolean reviewing, boolean reading) {
         Div sheet = Ui.div("doc-sheet");
         if (document.hasThumbnail()) {
             Image thumbnail = new Image("dokumente/" + document.id() + "/bild?v=" + document.version(), "");
@@ -396,7 +405,9 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
         } else {
             sheet.add(Ui.span("doc-kind", document.fileLabel()));
         }
-        if (document.isFailed()) {
+        if (reading) {
+            sheet.add(Ui.span("doc-badge review", "KI liest"));
+        } else if (document.isFailed()) {
             sheet.add(Ui.span("doc-badge failed", "Fehler"));
         }
         if (!document.isFinished()) {
@@ -404,7 +415,7 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
         }
         if (reviewing) {
             sheet.add(Ui.span("doc-badge review", "Prüfung"));
-        } else if (analysing) {
+        } else if (analysing && !reading) {
             sheet.add(Ui.span("doc-badge waiting", "KI-Analyse"));
         }
         if (document.isDone() && document.inbox()) {
@@ -473,6 +484,7 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
                 new Action("add_tag", "Tag hinzufügen", "Tag", true, true),
                 new Action("remove_tag", "Tag entfernen", "Tag", true, true),
                 new Action("review", "Zuordnung von der KI prüfen lassen", "", false, false),
+                new Action("vision", "Fehlgeschlagene von der KI lesen lassen", "", false, false),
                 new Action("reprocess", "Erneut verarbeiten", "", false, false),
                 new Action("accept", "Fehlgeschlagene als Dokument übernehmen", "", false, false)));
         if (admin) {
@@ -567,7 +579,7 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
         List<Long> ids = List.copyOf(selected);
         // Was gerade verarbeitet wird, bleibt unverändert. Löschen und erneutes Verarbeiten prüfen das selbst.
         int skipped = 0;
-        if (!action.equals("delete") && !action.equals("reprocess")) {
+        if (!action.equals("delete") && !action.equals("reprocess") && !action.equals("vision")) {
             List<Long> finished = documents.finishedIds(ids);
             skipped = ids.size() - finished.size();
             ids = finished;
@@ -589,6 +601,14 @@ public class DocumentsView extends Div implements BeforeEnterObserver, HasDynami
                 Ui.success(filed + " Dokument(e) abgelegt.");
             }
             case "reprocess" -> Ui.info(service.requeue(ids) + " Dokument(e) werden erneut verarbeitet.");
+            case "vision" -> {
+                if (!assignment.languageModelConfigured()) {
+                    Ui.warning("Dafür muss ein Sprachmodell eingerichtet sein (OLLAMA_URL in der .env).");
+                    return;
+                }
+                Ui.info(vision.request(ids) + " Dokument(e) liest die KI im Hintergrund. Gelesen werden nur "
+                        + "fehlgeschlagene Dokumente ohne Text, je Seite dauert es einige Minuten.");
+            }
             case "review" -> {
                 int requested = review.request(ids, username);
                 Ui.info(requested + " Dokument(e) werden im Hintergrund geprüft. Die Vorschläge bestätigen Sie je "

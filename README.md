@@ -17,7 +17,8 @@ mit Vaadin gebaut: Seiten aktualisieren sich per Push, ohne neu zu laden.
 - **IMAP-Import** von PDF- und Bildanhängen, Absender, Empfänger, Betreff und Datum bleiben am Dokument
 - **Eingespielt von:** Jedes Dokument merkt sich, woher es kam, die Übersicht zeigt das als 3D-Tortengrafik
 - **Automatische Zuordnung** von Absendername, Typ, Tags und Dokumentdatum über Regeln
-- **KI-Zuordnung**, die aus den eigenen Dokumenten lernt, optional mit einem lokalen Sprachmodell über Ollama
+- **KI-Zuordnung**, die aus den eigenen Dokumenten lernt, optional mit einem lokalen Sprachmodell über Ollama, das
+  auch Scans liest, an denen die Texterkennung scheitert
 - **Zuordnung prüfen:** Die KI sieht sich schon abgelegte Dokumente noch einmal an und schlägt Änderungen samt
   neuem Speicherort vor, übernommen wird nur, was Sie einzeln bestätigen
 - **Historie:** Anmeldelog und Änderungslog mit Feldern vorher und nachher, für Superuser filterbar, je Dokument als
@@ -371,6 +372,27 @@ das Dokument oder legen Sie es ab, gelten die Angaben als bestätigt. Erst dann 
 bestätigen sich Fehler nicht selbst. Haben Sie ein Dokument gespeichert, bevor das Sprachmodell dran war,
 ändert es nichts mehr daran. Die Übersicht zeigt Administratoren den Stand: aus wie vielen Dokumenten gelernt
 wurde, ob das Sprachmodell erreichbar ist und wie viele Angaben die KI bisher gesetzt hat.
+
+### Wenn die Texterkennung scheitert
+
+Scheitert die Texterkennung bei einem Scan ohne eigene Textebene, etwa weil Ghostscript das PDF nicht
+verarbeiten kann, und ist ein Sprachmodell eingerichtet, liest die KI die Seiten selbst. DocuMan macht aus
+den ersten drei Seiten Bilder und lässt das Sprachmodell den Text ablesen. Dafür braucht es ein Modell mit
+Bildverständnis wie `qwen3.5`. Mit dem gelesenen Text geht es weiter wie nach einer gelungenen
+Texterkennung: Vorschaubild, Dokumentdatum, Regeln, lernende Zuordnung und KI-Zuordnung.
+
+Bis dahin bleibt das Dokument fehlgeschlagen. Die Detailseite zeigt „Die KI liest die Seiten bald selbst“,
+die Karte in der Liste „KI liest“. Ohne Grafikkarte dauert eine Seite einige Minuten, die KI ist nach den
+neuen Dokumenten und den angeforderten Prüfungen dran. Danach steht auf der Detailseite „Text von der KI
+gelesen“ mit dem Grund, an dem die Texterkennung gescheitert ist. Der Text kann Lesefehler enthalten, und eine
+durchsuchbare PDF-Fassung gibt es für solche Dokumente nicht, das Original bleibt maßgeblich.
+
+Für Dokumente, die schon vorher fehlgeschlagen sind, steht auf der Detailseite **Text von der KI lesen
+lassen**, in der Dokumentliste die Stapelaktion „Fehlgeschlagene von der KI lesen lassen“. Gelesen werden nur
+fehlgeschlagene Dokumente ohne Text. Fällt das Sprachmodell aus, versucht DocuMan es nach der Pause erneut,
+nach drei Ausfällen bleibt das Dokument fehlgeschlagen. Kann das Modell keine Bilder lesen oder findet es
+keinen Text, steht das beim Fehler des Dokuments. Gelingt später eine erneute Verarbeitung, gilt wieder der
+Text der Texterkennung.
 
 ### Zuordnung prüfen
 

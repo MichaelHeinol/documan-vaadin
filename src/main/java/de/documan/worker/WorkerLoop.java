@@ -22,6 +22,7 @@ import de.documan.service.StorageService;
 import de.documan.repo.WorkerRequestRepository;
 import de.documan.service.ai.AiAssignmentService;
 import de.documan.service.ai.ReviewService;
+import de.documan.service.ai.VisionService;
 import de.documan.service.backup.BackupService;
 import de.documan.service.mail.MailImportService;
 
@@ -55,13 +56,16 @@ public class WorkerLoop implements SmartLifecycle {
     private final WorkerRequestRepository requests;
     private final ReviewService review;
     private final ChangeLog changes;
+    private final VisionService vision;
     private volatile boolean stopping;
     private Thread thread;
 
     public WorkerLoop(DocuManProperties properties, PipelineService pipeline, MailImportService mail,
             BackupService backup, IngestService ingest, FilingService filing, InboxFolder inbox,
             StorageService storage, DailyReportService dailyReport, AiAssignmentService ai,
-            WorkerRequestRepository requests, ReviewService review, ChangeLog changes) {
+            WorkerRequestRepository requests, ReviewService review, ChangeLog changes,
+            VisionService vision) {
+        this.vision = vision;
         this.changes = changes;
         this.review = review;
         this.requests = requests;
@@ -172,9 +176,10 @@ public class WorkerLoop implements SmartLifecycle {
                     nextStorage = now + STORAGE_CHECK_NANOS;
                 }
                 // Das Sprachmodell kommt zuletzt: Es ist langsam und soll neue Dokumente nicht aufhalten. Von Hand
-                // angeforderte Prüfungen gehen der automatischen Ergänzung vor.
+                // angeforderte Prüfungen gehen der automatischen Ergänzung vor. Dokumente mit gescheiterter
+                // Texterkennung liest die KI selbst, bevor sie fehlende Angaben ergänzt.
                 busy = backup.runNext(() -> stopping) || pipeline.processNext() || filing.refileNext()
-                        || review.checkNext() || ai.languageModelNext();
+                        || review.checkNext() || vision.readNext() || ai.languageModelNext();
             } catch (RuntimeException error) {
                 log.error("Fehler in der Worker-Schleife", error);
                 pause(ERROR_RETRY_NANOS);
