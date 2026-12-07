@@ -89,7 +89,7 @@ und CPU-Zeit, gemessen wurden rund 2 Sekunden je Seite, auf schwachen Geräten k
 das geschieht nicht automatisch:
 
 ```bash
-docker build --pull --platform linux/amd64 --provenance=false --sbom=false --target app -t mikeheinoldock/documan-vaadin:latest .
+docker build --pull --no-cache-filter tools --platform linux/amd64 --provenance=false --sbom=false --target app -t mikeheinoldock/documan-vaadin:latest .
 ```
 
 ```bash
@@ -663,11 +663,12 @@ Eine Wiederherstellung bringt die Historie auf den Stand der Sicherung.
 
 ## Betrieb
 
-Aktualisieren, nachdem neue Projektdateien kopiert wurden. `--pull` holt dabei auch ein neues Basis-Image mit den
-aktuellen Sicherheitsupdates:
+Aktualisieren, nachdem neue Projektdateien kopiert wurden. `--pull` holt dabei ein neues Basis-Image, `--no-cache`
+baut alles neu, damit auch die aktuellen Sicherheitsupdates von Debian ins Image kommen. Ohne `--no-cache` hält
+Docker den Schritt mit den Updates im Zwischenspeicher:
 
 ```bash
-docker compose build --pull
+docker compose build --pull --no-cache
 docker compose up -d
 ```
 

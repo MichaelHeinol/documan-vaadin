@@ -1,6 +1,6 @@
 # Werkzeuge für OCR, PDF-Verarbeitung und Datenbanksicherung. Python ist nur für OCRmyPDF nötig.
-# Beim Bauen kommen die aktuellen Sicherheitsupdates von Debian dazu (apt-get upgrade). Mit
-# docker build --pull ist auch das Basis-Image frisch.
+# Beim Bauen kommen die aktuellen Sicherheitsupdates von Debian dazu (apt-get upgrade). Docker hält diesen Schritt
+# sonst im Cache: docker build --pull --no-cache-filter tools holt Basis-Image und Updates frisch.
 FROM python:3.13-slim-trixie AS tools
 
 # Weitere OCR-Sprachen beim Bauen ergänzen, z. B. TESSERACT_LANGS="deu eng fra"
