@@ -28,7 +28,7 @@ RUN python -c "import urllib.request; urllib.request.urlretrieve('https://www.po
 
 # pip wird danach nicht mehr gebraucht. Es bringt eigene, oft veraltete Bibliotheken mit (urllib3, msgpack,
 # setuptools), die Sicherheitsscanner melden, obwohl DocuMan sie nie aufruft.
-RUN pip install --no-cache-dir ocrmypdf==16.13.0 \
+RUN pip install --no-cache-dir ocrmypdf==17.15.1 \
  && pip uninstall -y pip
 
 # Liest den Text aus Formaten, die DocuMan unverändert ablegt. Dieselbe Datei nutzt die Django-Fassung.

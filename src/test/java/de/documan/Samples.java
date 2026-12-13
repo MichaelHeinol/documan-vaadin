@@ -6,6 +6,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,7 +19,13 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 
@@ -136,6 +143,44 @@ public final class Samples {
         Files.write(source, png(lines));
         ImageToPdf.convert(source, target);
         return Files.readAllBytes(target);
+    }
+
+    /** Scan mit zweiter Seite, deren CID-Schrift nicht eingebettet ist. OCRmyPDF macht daraus kein PDF/A. */
+    public static byte[] scanWithMissingFont(Path workspace, String... lines) throws IOException {
+        try (PDDocument document = Loader.loadPDF(imageOnlyPdf(workspace, lines));
+                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            COSDictionary system = new COSDictionary();
+            system.setString(COSName.REGISTRY, "Adobe");
+            system.setString(COSName.ORDERING, "Japan1");
+            system.setInt(COSName.SUPPLEMENT, 2);
+            COSDictionary descendant = new COSDictionary();
+            descendant.setItem(COSName.TYPE, COSName.FONT);
+            descendant.setItem(COSName.SUBTYPE, COSName.CID_FONT_TYPE0);
+            descendant.setName(COSName.BASE_FONT, "HeiseiMin-W3");
+            descendant.setItem(COSName.CIDSYSTEMINFO, system);
+            COSArray descendants = new COSArray();
+            descendants.add(descendant);
+            COSDictionary font = new COSDictionary();
+            font.setItem(COSName.TYPE, COSName.FONT);
+            font.setItem(COSName.SUBTYPE, COSName.TYPE0);
+            font.setName(COSName.BASE_FONT, "HeiseiMin-W3");
+            font.setName(COSName.ENCODING, "UniJIS-UCS2-H");
+            font.setItem(COSName.DESCENDANT_FONTS, descendants);
+            COSDictionary fonts = new COSDictionary();
+            fonts.setItem("F1", font);
+            PDResources resources = new PDResources();
+            resources.getCOSObject().setItem(COSName.FONT, fonts);
+            PDStream content = new PDStream(document);
+            try (OutputStream stream = content.createOutputStream()) {
+                stream.write(latin("BT /F1 14 Tf 72 720 Td <65E5672C> Tj ET"));
+            }
+            PDPage page = new PDPage();
+            page.setResources(resources);
+            page.setContents(content);
+            document.addPage(page);
+            document.save(output);
+            return output.toByteArray();
+        }
     }
 
     public static byte[] encryptedPdf(String text) throws IOException {

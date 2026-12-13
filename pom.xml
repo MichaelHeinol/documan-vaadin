@@ -25,7 +25,7 @@
     <postgresql.version>42.7.15</postgresql.version>
     <pdfbox.version>3.0.8</pdfbox.version>
     <twelvemonkeys.version>3.15.3</twelvemonkeys.version>
-    <vaadin.version>25.3.7</vaadin.version>
+    <vaadin.version>25.3.10</vaadin.version>
   </properties>
 
   <dependencyManagement>

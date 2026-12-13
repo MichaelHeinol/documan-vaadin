@@ -136,6 +136,15 @@ class PipelineTests extends IntegrationTest {
     }
 
     @Test
+    void fontThatPreventsPdfaStillGetsOcr() throws Exception {
+        Document document = process(add(Samples.scanWithMissingFont(workspace, "Versicherungsschein"), "scan.pdf"));
+        assertThat(document.status()).as(document.error()).isEqualTo(DocumentStatus.DONE);
+        assertThat(document.content()).contains("Versicherungsschein");
+        assertThat(document.hasArchive()).isTrue();
+        assertThat(document.pageCount()).isEqualTo(2);
+    }
+
+    @Test
     void corruptPdfFailsButKeepsOriginal() throws Exception {
         byte[] data = ("%PDF-1.7\nkaputt" + "\u0001\u0002".repeat(32)).getBytes();
         Document document = process(add(data));

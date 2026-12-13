@@ -44,6 +44,8 @@ public class PipelineService {
     private static final String ROTATE_PAGES_THRESHOLD = "10";
     // OCRmyPDF schreibt bei Exit-Code 10 trotzdem ein gültiges PDF, nur nicht PDF/A-konform.
     private static final int OCR_EXIT_PDFA_FAILED = 10;
+    // Mit diesem Code lehnt OCRmyPDF unter anderem PDFs ab, deren nicht eingebettete Schriften PDF/A verhindern.
+    private static final int OCR_EXIT_INPUT_REJECTED = 2;
     private static final Duration EXTRACT_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration THUMBNAIL_TIMEOUT = Duration.ofMinutes(2);
     // Liest Office- und andere Formate. Dasselbe Programm nutzt die Django-Fassung.
@@ -100,7 +102,21 @@ public class PipelineService {
 
     /** Erzeugt eine Archivfassung mit Textebene. Gibt die Fehlermeldung zurück oder null. */
     private String runOcr(Path input, Path output) throws IOException {
-        var result = processes.run(List.of(
+        String outputType = properties.getOcrOutputType();
+        var result = runOcr(input, output, outputType);
+        if (result.exitCode() == OCR_EXIT_INPUT_REJECTED && outputType.startsWith("pdfa")) {
+            // Ein durchsuchbares PDF ohne Archivnorm ist besser als gar keine Texterkennung.
+            result = runOcr(input, output, "pdf");
+        }
+        if (result.exitCode() == 0 || (result.exitCode() == OCR_EXIT_PDFA_FAILED && Files.exists(output))) {
+            return null;
+        }
+        String reason = result.lastErrorLine();
+        return reason.isEmpty() ? "OCRmyPDF endete mit Code " + result.exitCode() + "." : reason;
+    }
+
+    private ProcessRunner.Result runOcr(Path input, Path output, String outputType) throws IOException {
+        return processes.run(List.of(
                 "ocrmypdf",
                 "--skip-text",
                 "--rotate-pages",
@@ -108,16 +124,11 @@ public class PipelineService {
                 "--deskew",
                 "--language", properties.getOcrLanguages(),
                 "--jobs", String.valueOf(properties.getOcrJobs()),
-                "--output-type", properties.getOcrOutputType(),
+                "--output-type", outputType,
                 "--optimize", "1",
                 "--quiet",
                 input.toString(),
                 output.toString()), Duration.ofSeconds(properties.getOcrTimeoutSeconds()));
-        if (result.exitCode() == 0 || (result.exitCode() == OCR_EXIT_PDFA_FAILED && Files.exists(output))) {
-            return null;
-        }
-        String reason = result.lastErrorLine();
-        return reason.isEmpty() ? "OCRmyPDF endete mit Code " + result.exitCode() + "." : reason;
     }
 
     private Path renderThumbnail(Path pdf, Path outputStem) throws IOException {
