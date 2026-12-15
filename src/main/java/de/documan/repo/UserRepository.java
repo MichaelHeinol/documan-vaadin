@@ -119,9 +119,6 @@ public class UserRepository {
                 WHERE id = ?
                 """)
                 .params(username, superuser, active, email, active, id).update();
-        // Fragen an die Dokumente hängen am Benutzernamen.
-        before.ifPresent(old -> jdbc.sql("UPDATE question SET username = ? WHERE username = ?")
-                .params(username, old.username()).update());
         before.ifPresent(old -> {
             String label = label(username);
             changes.record(ChangeLog.USER, "geändert", id, label, "Benutzername", old.username(), username);
@@ -181,7 +178,6 @@ public class UserRepository {
     public void delete(long id) {
         Optional<AppUser> before = find(id);
         jdbc.sql("DELETE FROM app_user WHERE id = ?").param(id).update();
-        before.ifPresent(old -> jdbc.sql("DELETE FROM question WHERE username = ?").param(old.username()).update());
         before.ifPresent(old -> changes.record(ChangeLog.USER, "gelöscht", id, label(old.username())));
     }
 }

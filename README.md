@@ -21,8 +21,6 @@ mit Vaadin gebaut: Seiten aktualisieren sich per Push, ohne neu zu laden.
   auch Scans liest, an denen die Texterkennung scheitert
 - **Zuordnung prüfen:** Die KI sieht sich schon abgelegte Dokumente noch einmal an und schlägt Änderungen samt
   neuem Speicherort vor, übernommen wird nur, was Sie einzeln bestätigen
-- **Fragen an die Dokumente:** in eigenen Worten fragen, das lokale Sprachmodell antwortet aus den passenden
-  Dokumenten und verlinkt sie
 - **Historie:** Anmeldelog und Änderungslog mit Feldern vorher und nachher, für Superuser filterbar, je Dokument als
   Verlauf
 - **Datensicherung** als ZIP per Knopfdruck oder Zeitplan, Wiederherstellung auch nach einer Neuinstallation
@@ -426,31 +424,6 @@ Fällt das Sprachmodell aus, etwa weil ihm der Arbeitsspeicher ausgeht, wartet d
 nennt dann den letzten Fehler, nach fünf Minuten versucht DocuMan es erneut. Nach drei Ausfällen bei demselben
 Dokument prüft die lernende Zuordnung allein, der Hinweis im Ergebnis sagt das. Stürzt das Modell immer wieder
 ab, ist es für den Arbeitsspeicher zu groß, ein kleineres Modell in `OLLAMA_MODEL` hilft.
-
-### Fragen an die Dokumente
-
-Ist ein Sprachmodell eingerichtet, steht in der Seitenleiste **Fragen**. Dort fragen Sie in eigenen Worten,
-etwa „Wann läuft meine Kfz-Versicherung ab?“ oder „Welche Kündigungsfrist hat mein Mobilfunkvertrag?“.
-DocuMan sucht mit der Volltextsuche die bis zu sechs passendsten Dokumente heraus und gibt dem Sprachmodell
-deren Angaben (Titel, Absendername, Dokumenttyp, Kategorie, Datum, Tags) mit dem Textanfang und den Stellen,
-die am besten zur Frage passen. Das Modell antwortet nur daraus und nennt die Dokumente, auf die sich die
-Antwort stützt. Sie stehen als Links unter der Antwort. Findet die Suche nichts Passendes, sagt DocuMan das,
-ohne das Modell zu fragen.
-
-Nachfragen wie „Und was kostet sie?“ gehören zur selben Unterhaltung. Das Modell sieht dabei die letzten drei
-Fragen und Antworten und die Dokumente der vorigen Antwort. **Neue Unterhaltung** beginnt von vorn, rechts
-stehen die früheren Unterhaltungen. Jeder Benutzer sieht nur seine eigenen Fragen. Sie bleiben 90 Tage
-gespeichert und lassen sich vorher löschen. Mit Strg+Enter geht die Frage ab.
-
-Die Antwort schreibt der Worker, vor der Verarbeitung neuer Dokumente, weil jemand darauf wartet. Mit
-`qwen3.5:9b` auf einem NAS ohne Grafikkarte dauert sie meist 20 bis 60 Sekunden, die Seite zeigt sie von
-selbst an. Läuft gerade eine lange Texterkennung oder liest die KI Seiten, wartet die Frage, bis das fertig
-ist. Ist das Sprachmodell nicht erreichbar, steht das an der Frage, und Sie können sie später noch einmal
-stellen. Ein Benutzer kann bis zu drei Fragen gleichzeitig offen haben.
-
-Das Sprachmodell kann sich irren, vor allem beim Rechnen über viele Dokumente und wenn die Suche das richtige
-Dokument nicht findet. Wichtige Angaben prüfen Sie deshalb im genannten Dokument. Hilfreich sind Wörter, die im
-Dokument stehen, etwa der Absender oder die Art des Dokuments.
 
 ## Dateien auf dem NAS
 

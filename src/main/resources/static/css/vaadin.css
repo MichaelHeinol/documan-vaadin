@@ -152,6 +152,3 @@ vaadin-checkbox-group.tag-group::part(group-field) { display: flex; flex-wrap: w
 .review-change:has(vaadin-checkbox[checked]) { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .review h2 > span:last-child { margin-left: 2px; }
 .review-button .ai-badge { margin: 0; }
-
-/* Fragen: Das Eingabefeld ist ein Vaadin-Element. */
-.ask-form vaadin-text-area { flex: 1; min-width: 0; }
