@@ -1065,3 +1065,66 @@ a.welcome-step:hover, button.welcome-step:hover { border-color: var(--accent); c
   .chart-bar, .bar-fill { background: CanvasText; forced-color-adjust: none; }
   .pie-top, .pie-wall, .pie-legend .dot { forced-color-adjust: none; }
 }
+
+/* Fragen an die Dokumente */
+.ask-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.ask-layout:has(> .ask-history) { grid-template-columns: minmax(0, 1fr) 280px; }
+.ask-chat { display: grid; gap: 18px; max-width: 860px; }
+.ask-turn { display: grid; gap: 10px; scroll-margin-top: 80px; }
+.ask-question {
+  justify-self: end; max-width: 85%; padding: 10px 14px; border-radius: var(--radius) var(--radius) 4px var(--radius);
+  background: var(--accent-soft); color: var(--ink); white-space: pre-line; overflow-wrap: anywhere;
+}
+.ask-answer {
+  justify-self: start; max-width: 100%; padding: 14px 16px; border: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) var(--radius) 4px; background: var(--surface); box-shadow: var(--shadow-1);
+}
+.ask-answer.failed { border-color: transparent; background: var(--danger-soft); }
+.ask-text { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.55; }
+.ask-thinking { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+.ask-dots { display: inline-flex; gap: 4px; }
+.ask-dots > * { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: ask-dot 1.2s infinite ease-in-out; }
+.ask-dots > :nth-child(2) { animation-delay: .15s; }
+.ask-dots > :nth-child(3) { animation-delay: .3s; }
+@keyframes ask-dot { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ask-dots > * { animation: none; opacity: .6; } }
+.ask-sources { display: grid; gap: 6px; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); list-style: none; }
+.ask-sources a {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: var(--radius-3);
+  color: var(--ink); font-size: 14px; text-decoration: none;
+}
+.ask-sources a:hover { background: var(--surface-2); }
+.ask-sources .icon { flex: none; width: 17px; height: 17px; color: var(--accent); }
+.ask-source-title { min-width: 0; overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.ask-sources .muted { flex: none; font-size: 13px; }
+.ask-meta { margin-top: 8px; color: var(--ink-3); font-size: 12.5px; }
+.ask-meta:empty { display: none; }
+.ask-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ask-form {
+  position: sticky; bottom: 12px; display: flex; align-items: flex-end; gap: 10px; padding: 10px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-1);
+}
+.ask-form textarea { flex: 1; min-height: 46px; max-height: 220px; border: 0; background: transparent; box-shadow: none; }
+.ask-form textarea:focus { outline: none; }
+.ask-form:focus-within { border-color: var(--accent); }
+.ask-history { position: sticky; top: 16px; display: grid; gap: 10px; }
+.ask-history h2 { color: var(--ink-2); font-size: 13.5px; font-weight: 600; }
+.ask-history ul { display: grid; gap: 2px; max-height: 60vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ask-history a {
+  display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--radius-3); color: var(--ink); text-decoration: none;
+}
+.ask-history a:hover { background: var(--surface-2); }
+.ask-history a[aria-current="page"] { background: var(--accent-soft); }
+.ask-history-title { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.ask-history .muted { font-size: 12.5px; }
+.ask-retention { font-size: 12.5px; }
+@media (max-width: 1000px) {
+  .ask-layout:has(> .ask-history) { grid-template-columns: minmax(0, 1fr); }
+  .ask-history { position: static; }
+  .ask-history ul { max-height: none; }
+}
+@media (max-width: 560px) {
+  .ask-question { max-width: 95%; }
+  .ask-form { bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .ask-sources .muted { display: none; }
+}

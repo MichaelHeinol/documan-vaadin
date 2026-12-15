@@ -21,6 +21,7 @@ import de.documan.service.PipelineService;
 import de.documan.service.StorageService;
 import de.documan.repo.WorkerRequestRepository;
 import de.documan.service.ai.AiAssignmentService;
+import de.documan.service.ai.QuestionService;
 import de.documan.service.ai.ReviewService;
 import de.documan.service.ai.VisionService;
 import de.documan.service.backup.BackupService;
@@ -57,6 +58,7 @@ public class WorkerLoop implements SmartLifecycle {
     private final ReviewService review;
     private final ChangeLog changes;
     private final VisionService vision;
+    private final QuestionService questions;
     private volatile boolean stopping;
     private Thread thread;
 
@@ -64,7 +66,8 @@ public class WorkerLoop implements SmartLifecycle {
             BackupService backup, IngestService ingest, FilingService filing, InboxFolder inbox,
             StorageService storage, DailyReportService dailyReport, AiAssignmentService ai,
             WorkerRequestRepository requests, ReviewService review, ChangeLog changes,
-            VisionService vision) {
+            VisionService vision, QuestionService questions) {
+        this.questions = questions;
         this.vision = vision;
         this.changes = changes;
         this.review = review;
@@ -122,6 +125,10 @@ public class WorkerLoop implements SmartLifecycle {
             log.info("{} unterbrochene Dokumente wieder eingereiht", recovered);
         }
         mail.recoverPolls();
+        int questionsBack = questions.recover();
+        if (questionsBack > 0) {
+            log.info("{} unterbrochene Frage(n) wieder eingereiht", questionsBack);
+        }
     }
 
     private void pause(long nanos) {
@@ -173,13 +180,19 @@ public class WorkerLoop implements SmartLifecycle {
                     if (purged > 0) {
                         log.info("{} Einträge der Historie waren älter als 12 Monate und sind gelöscht", purged);
                     }
+                    int questionsPurged = questions.purge(Instant.now());
+                    if (questionsPurged > 0) {
+                        log.info("{} Fragen waren älter als {} Tage und sind gelöscht", questionsPurged,
+                                QuestionService.RETENTION_DAYS);
+                    }
                     nextStorage = now + STORAGE_CHECK_NANOS;
                 }
+                // Fragen an die Dokumente kommen gleich nach der Sicherung, weil jemand auf die Antwort wartet.
                 // Das Sprachmodell kommt zuletzt: Es ist langsam und soll neue Dokumente nicht aufhalten. Von Hand
                 // angeforderte Prüfungen gehen der automatischen Ergänzung vor. Dokumente mit gescheiterter
                 // Texterkennung liest die KI selbst, bevor sie fehlende Angaben ergänzt.
-                busy = backup.runNext(() -> stopping) || pipeline.processNext() || filing.refileNext()
-                        || review.checkNext() || vision.readNext() || ai.languageModelNext();
+                busy = backup.runNext(() -> stopping) || questions.answerNext() || pipeline.processNext()
+                        || filing.refileNext() || review.checkNext() || vision.readNext() || ai.languageModelNext();
             } catch (RuntimeException error) {
                 log.error("Fehler in der Worker-Schleife", error);
                 pause(ERROR_RETRY_NANOS);

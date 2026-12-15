@@ -38,6 +38,7 @@ import de.documan.repo.DocumentRepository;
 import de.documan.repo.DocumentRepository.NavigationCounts;
 import de.documan.service.IngestService;
 import de.documan.repo.ActivityRepository;
+import de.documan.service.ai.OllamaClient;
 import jakarta.annotation.security.PermitAll;
 
 /** Rahmen aller angemeldeten Seiten: Seitenleiste, Kopf mit Suche und Hochladen, Leiste für das Handy. */
@@ -54,6 +55,7 @@ public class MainLayout extends Div implements RouterLayout, AfterNavigationObse
     private final IngestService ingest;
     private final ActivityRepository activities;
     private final boolean admin;
+    private final boolean questions;
     private final String username;
 
     private final Main main = new Main();
@@ -78,7 +80,8 @@ public class MainLayout extends Div implements RouterLayout, AfterNavigationObse
 
     public MainLayout(DocumentRepository documents, BackupRepository backups, DocuManProperties properties,
             ChangeWatcher changes, AuthenticationContext authentication, IngestService ingest,
-            ActivityRepository activities) {
+            ActivityRepository activities, OllamaClient ollama) {
+        this.questions = ollama.configured();
         this.documents = documents;
         this.backups = backups;
         this.changes = changes;
@@ -118,8 +121,11 @@ public class MainLayout extends Div implements RouterLayout, AfterNavigationObse
         Nav archive = group("Archiv", null,
                 item("home", "Übersicht", "", "", null),
                 item("file", "Alle Dokumente", "dokumente", "", totalCount),
-                item("folder", "Ordner", "ordner", "", null),
-                item("inbox", "Eingang", "dokumente", "inbox", inboxCount));
+                item("folder", "Ordner", "ordner", "", null));
+        if (questions) {
+            archive.add(item("chat", "Fragen", "fragen", "", null));
+        }
+        archive.add(item("inbox", "Eingang", "dokumente", "inbox", inboxCount));
         activeItem = item("clock", "In Verarbeitung", "dokumente", "active", activeCount);
         failedItem = item("alert", "Fehlgeschlagen", "dokumente", "failed", failedCount);
         reviewItem = item("search", "Prüfung offen", "dokumente", "review", reviewCount);
