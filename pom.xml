@@ -7,7 +7,7 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.2.0</version>
+    <version>4.2.1</version>
     <relativePath/>
   </parent>
 
@@ -19,10 +19,8 @@
   <properties>
     <java.version>25</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <greenmail.version>2.1.17</greenmail.version>
+    <greenmail.version>2.1.18</greenmail.version>
     <metadata-extractor.version>2.22.0</metadata-extractor.version>
-    <!-- Treiber-Patch vor dem nächsten Spring-Boot-Update, Boot gibt sonst 42.7.14 vor. -->
-    <postgresql.version>42.7.15</postgresql.version>
     <pdfbox.version>3.0.8</pdfbox.version>
     <twelvemonkeys.version>3.15.3</twelvemonkeys.version>
     <vaadin.version>25.3.10</vaadin.version>
