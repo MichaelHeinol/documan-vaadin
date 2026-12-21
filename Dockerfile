@@ -41,7 +41,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     LANG=C.UTF-8
 
 
-FROM maven:3.9-eclipse-temurin-25 AS build
+# Java kommt direkt vom offiziellen Java-Image, aus dem Maven-Image nur Maven selbst: Das Maven-Image wird oft erst
+# Wochen nach einem Java-Sicherheitsupdate erneuert.
+FROM eclipse-temurin:25-jdk AS build
+
+COPY --from=maven:3.9-eclipse-temurin-25 /usr/share/maven /usr/share/maven
+ENV MAVEN_HOME=/usr/share/maven \
+    PATH=/usr/share/maven/bin:$PATH
 
 WORKDIR /build
 COPY pom.xml .
