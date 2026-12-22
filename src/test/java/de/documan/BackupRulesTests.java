@@ -131,6 +131,40 @@ class BackupRulesTests extends IntegrationTest {
 
 
     @Test
+    void durationIsReadable() {
+        Instant from = berlin(11, 6, 2).toInstant();
+        assertThat(BackupRun.durationText(from, from.plusMillis(400))).isEqualTo("unter 1 s");
+        assertThat(BackupRun.durationText(from, from.plusSeconds(45))).isEqualTo("45 s");
+        assertThat(BackupRun.durationText(from, from.plusSeconds(750))).isEqualTo("12 min 30 s");
+        assertThat(BackupRun.durationText(from, from.plusSeconds(3_930))).isEqualTo("1 h 5 min");
+        assertThat(BackupRun.durationText(from, from.plusSeconds(93_600))).isEqualTo("26 h 0 min");
+        assertThat(BackupRun.durationText(null, from)).isEmpty();
+        assertThat(BackupRun.durationText(from, null)).isEmpty();
+        assertThat(BackupRun.durationText(from, from.minusSeconds(5))).isEmpty();
+    }
+
+    @Test
+    void finishedRunKnowsItsBeginAndDuration() {
+        runs.enqueue(RunKind.BACKUP, BackupService.MANUAL, "", false);
+        assertThat(runs.history(1).getFirst().duration()).isEmpty();
+        BackupRun running = runs.claimNext().orElseThrow();
+        assertThat(running.startedAt()).isNotNull();
+        jdbc.sql("UPDATE backup_run SET started_at = now() - interval '90 seconds'").update();
+        runs.finish(running, RunStatus.DONE, ARCHIVE, 1L, 1, 1, "", "");
+        assertThat(runs.lastSuccessfulBackup().orElseThrow().duration()).startsWith("1 min 3");
+    }
+
+    @Test
+    void interruptedRunHasNoDuration() {
+        runs.enqueue(RunKind.BACKUP, BackupService.MANUAL, "", false);
+        runs.claimNext();
+        runs.failRunning("Durch einen Neustart unterbrochen.");
+        BackupRun run = runs.history(1).getFirst();
+        assertThat(run.startedAt()).isNotNull();
+        assertThat(run.duration()).isEmpty();
+    }
+
+    @Test
     void dailyRunsTodayOrTomorrow() {
         BackupSettings config = settings(false, BackupFrequency.DAILY, 6, LocalTime.of(2, 0), null);
         assertThat(backup.nextRun(config, berlin(11, 3, 1))).isEqualTo(berlin(11, 3, 2));

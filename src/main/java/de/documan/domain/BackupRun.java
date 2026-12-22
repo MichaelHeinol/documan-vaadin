@@ -1,5 +1,6 @@
 package de.documan.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 
 /** Auftrag an den Worker und zugleich Verlauf. */
@@ -37,6 +38,29 @@ public record BackupRun(
 
     public Instant shownAt() {
         return finishedAt != null ? finishedAt : queuedAt;
+    }
+
+    /**
+     * Dauer als Text, leer wenn sie nicht feststeht. Nur für erfolgreiche Läufe: Nach einem Neustart zählt bei
+     * unterbrochenen Läufen sonst auch die Zeit mit, in der DocuMan gar nicht lief.
+     */
+    public String duration() {
+        return status == RunStatus.DONE ? durationText(startedAt, finishedAt) : "";
+    }
+
+    /** Etwa „45 s“, „12 min 30 s“ oder „1 h 5 min“. */
+    public static String durationText(Instant from, Instant to) {
+        if (from == null || to == null || to.isBefore(from)) {
+            return "";
+        }
+        Duration duration = Duration.between(from, to);
+        if (duration.toHours() > 0) {
+            return duration.toHours() + " h " + duration.toMinutesPart() + " min";
+        }
+        if (duration.toMinutes() > 0) {
+            return duration.toMinutes() + " min " + duration.toSecondsPart() + " s";
+        }
+        return duration.toSeconds() > 0 ? duration.toSeconds() + " s" : "unter 1 s";
     }
 
     public String detail() {

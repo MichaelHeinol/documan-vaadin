@@ -33,6 +33,7 @@ import org.springframework.web.util.HtmlUtils;
 import de.documan.config.DocuManProperties;
 import de.documan.domain.AppUser;
 import de.documan.domain.BackupFrequency;
+import de.documan.domain.BackupRun;
 import de.documan.domain.BackupSettings;
 import de.documan.domain.DocumentSource;
 import de.documan.domain.ReportChart;
@@ -467,15 +468,22 @@ public class DailyReportService {
 
     private Section backup() {
         String state = jdbc.sql("""
-                SELECT status, size, error, finished_at FROM backup_run
+                SELECT status, size, error, started_at, finished_at FROM backup_run
                 WHERE kind = 'backup' AND status IN ('done', 'failed')
                 ORDER BY finished_at DESC, id DESC LIMIT 1
                 """)
                 .query((row, index) -> {
-                    String finished = moment(instant(row, "finished_at"));
-                    return "done".equals(row.getString("status"))
-                            ? finished + ", erfolgreich, " + size(row.getLong("size"))
-                            : finished + ", fehlgeschlagen: " + row.getString("error");
+                    Instant started = instant(row, "started_at");
+                    Instant finished = instant(row, "finished_at");
+                    String begin = started == null ? "" : "Beginn " + moment(started);
+                    if (!"done".equals(row.getString("status"))) {
+                        return moment(finished) + ", fehlgeschlagen: " + row.getString("error")
+                                + (begin.isEmpty() ? "" : " (" + begin + ")");
+                    }
+                    String duration = BackupRun.durationText(started, finished);
+                    return moment(finished) + ", erfolgreich, " + size(row.getLong("size"))
+                            + (begin.isEmpty() ? "" : ", " + begin)
+                            + (duration.isEmpty() ? "" : ", Dauer " + duration);
                 })
                 .optional().orElse("noch keine");
         return new Section("Sicherung", List.of("Letzte Sicherung: " + state));

@@ -470,7 +470,8 @@ wartet.
 **Zeitplan:** Sicherungen laufen täglich oder wöchentlich zur eingestellten Uhrzeit. War das NAS zu
 diesem Zeitpunkt aus, wird die Sicherung beim nächsten Start nachgeholt. „Aufbewahren“ begrenzt nur
 die Archive des Zeitplans, von Hand erstellte Archive löscht DocuMan nie. Schlägt die letzte Sicherung
-fehl, zeigt die Seitenleiste einen Hinweis.
+fehl, zeigt die Seitenleiste einen Hinweis. Beginn und Dauer der letzten Sicherung stehen oben auf der Seite,
+der „Verlauf“ darunter nennt sie für die letzten Läufe.
 
 **Zielordner:** Mit „Ordner wählen“ suchen Sie das Ziel aus oder legen einen neuen Ordner an. Zur
 Auswahl stehen der Sicherungsordner aus `BACKUP_DIR` und mit `nas-paket/compose.yaml` auch die Ordner
@@ -598,8 +599,8 @@ Zertifikat des Mailservers wird geprüft, ein Versuch dauert höchstens 15 Sekun
 
 **Tägliche Übersicht:** Standardmäßig jeden Tag um 07:00 Uhr bekommen alle aktiven Superuser mit E-Mail-Adresse
 eine Übersicht über die letzten 24 Stunden: neue Dokumente nach Quelle, wartende und fehlgeschlagene Dokumente
-mit Grund, Aktivitäten der Benutzer, Zustand der Postfächer mit ihrem IMAP-Ordner, letzte Sicherung und
-Speicherverbrauch. Diagramme zeigen die neuen Dokumente der letzten 14 Tage, ihre Herkunft in den letzten
+mit Grund, Aktivitäten der Benutzer, Zustand der Postfächer mit ihrem IMAP-Ordner, letzte Sicherung mit
+Beginn und Dauer sowie Speicherverbrauch. Diagramme zeigen die neuen Dokumente der letzten 14 Tage, ihre Herkunft in den letzten
 30 Tagen, die fünf größten Dokumenttypen, die Dokumente je Kategorie der obersten Stufe samt
 Unterkategorien und die Belegung des Speichers. Unter „Verzeichnisse“ stehen die
 eingestellten Eingangsordner mit ihrem Pfad auf dem NAS, ob DocuMan sie erreicht und wie viele Dateien dort

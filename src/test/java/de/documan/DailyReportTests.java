@@ -163,6 +163,27 @@ class DailyReportTests extends IntegrationTest {
     }
 
     @Test
+    void lastBackupNamesBeginAndDuration() {
+        Instant begin = at(3).minusSeconds(750);
+        jdbc.sql("INSERT INTO backup_run (kind, status, size, started_at, finished_at) VALUES ('backup', 'done', ?, ?, ?)")
+                .params(3L * 1024 * 1024, Timestamp.from(begin), Timestamp.from(at(3))).update();
+        assertThat(report.build(chef, at(7)).text()).contains("– Letzte Sicherung: 06.11.2026 03:00, erfolgreich, "
+                + "3,0 MB, Beginn 06.11.2026 02:47, Dauer 12 min 30 s");
+    }
+
+    @Test
+    void failedBackupNamesOnlyTheBegin() {
+        jdbc.sql("""
+                INSERT INTO backup_run (kind, status, error, started_at, finished_at)
+                VALUES ('backup', 'failed', 'Platte voll', ?, ?)
+                """)
+                .params(Timestamp.from(at(2)), Timestamp.from(at(3))).update();
+        assertThat(report.build(chef, at(7)).text())
+                .contains("– Letzte Sicherung: 06.11.2026 03:00, fehlgeschlagen: Platte voll (Beginn 06.11.2026 02:00)")
+                .doesNotContain("Dauer");
+    }
+
+    @Test
     void goesOnceADayToEveryActiveAdminWithAddress() {
         assertThat(report.sendDue(at(6, 59, 6))).isFalse();
         assertThat(report.sendDue(at(7))).isTrue();
