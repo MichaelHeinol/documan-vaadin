@@ -2,6 +2,7 @@ package de.documan.domain;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 /** Auftrag an den Worker und zugleich Verlauf. */
 public record BackupRun(
@@ -48,12 +49,15 @@ public record BackupRun(
         return status == RunStatus.DONE ? durationText(startedAt, finishedAt) : "";
     }
 
-    /** Etwa „45 s“, „12 min 30 s“ oder „1 h 5 min“. */
+    /**
+     * Etwa „45 s“, „12 min 30 s“ oder „1 h 5 min“. Gerechnet wird mit vollen Sekunden, damit die Dauer zu den
+     * angezeigten Zeiten passt.
+     */
     public static String durationText(Instant from, Instant to) {
         if (from == null || to == null || to.isBefore(from)) {
             return "";
         }
-        Duration duration = Duration.between(from, to);
+        Duration duration = Duration.between(from.truncatedTo(ChronoUnit.SECONDS), to.truncatedTo(ChronoUnit.SECONDS));
         if (duration.toHours() > 0) {
             return duration.toHours() + " h " + duration.toMinutesPart() + " min";
         }

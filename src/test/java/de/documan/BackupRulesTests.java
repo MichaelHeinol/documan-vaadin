@@ -34,12 +34,15 @@ import de.documan.repo.BackupRepository;
 import de.documan.service.backup.Archive;
 import de.documan.service.backup.BackupException;
 import de.documan.service.backup.BackupService;
+import de.documan.web.Fmt;
 
 class BackupRulesTests extends IntegrationTest {
 
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
     private static final String ARCHIVE = "documan-20261030-020000-manuell.zip";
 
+    @Autowired
+    Fmt fmt;
     @Autowired
     BackupService backup;
     @Autowired
@@ -138,9 +141,19 @@ class BackupRulesTests extends IntegrationTest {
         assertThat(BackupRun.durationText(from, from.plusSeconds(750))).isEqualTo("12 min 30 s");
         assertThat(BackupRun.durationText(from, from.plusSeconds(3_930))).isEqualTo("1 h 5 min");
         assertThat(BackupRun.durationText(from, from.plusSeconds(93_600))).isEqualTo("26 h 0 min");
+        assertThat(BackupRun.durationText(from.plusMillis(450), from.plusMillis(6_030))).isEqualTo("6 s");
         assertThat(BackupRun.durationText(null, from)).isEmpty();
         assertThat(BackupRun.durationText(from, null)).isEmpty();
         assertThat(BackupRun.durationText(from, from.minusSeconds(5))).isEmpty();
+    }
+
+    @Test
+    void timesOfRunsShowSeconds() {
+        Instant moment = berlin(11, 6, 2).toInstant().plusSeconds(25).plusMillis(450);
+        assertThat(fmt.dateTimeSeconds(moment)).isEqualTo("06.11.2026 02:00:25");
+        assertThat(fmt.shortDateTimeSeconds(moment)).isEqualTo("06.11. 02:00:25");
+        assertThat(fmt.dateTimeSeconds(null)).isEmpty();
+        assertThat(fmt.shortDateTimeSeconds(null)).isEmpty();
     }
 
     @Test

@@ -22,7 +22,9 @@ public class Fmt {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
+    private static final DateTimeFormatter DATE_TIME_SECONDS = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss");
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("dd.MM. HH:mm");
+    private static final DateTimeFormatter SHORT_SECONDS = DateTimeFormatter.ofPattern("dd.MM. HH:mm:ss");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter COMPACT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final List<String> UNITS = List.of("Bytes", "KB", "MB", "GB", "TB");
@@ -61,6 +63,15 @@ public class Fmt {
 
     public String dateTime(OffsetDateTime moment) {
         return moment == null ? "" : dateTime(moment.toInstant());
+    }
+
+    /** Mit Sekunden, etwa für Beginn und Ende kurzer Sicherungen. */
+    public String dateTimeSeconds(Instant moment) {
+        return moment == null ? "" : DATE_TIME_SECONDS.format(local(moment));
+    }
+
+    public String shortDateTimeSeconds(Instant moment) {
+        return moment == null ? "" : SHORT_SECONDS.format(local(moment));
     }
 
     public String shortDateTime(Instant moment) {

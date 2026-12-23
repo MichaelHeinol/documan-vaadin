@@ -138,6 +138,7 @@ public class DailyReportService {
     private static final List<String> SIZE_UNITS = List.of("Bytes", "KB", "MB", "GB", "TB");
     private static final List<String> WEEKDAY_SHORT = List.of("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So");
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
+    private static final DateTimeFormatter MOMENT_SECONDS = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final DateTimeFormatter CHART_DAY = DateTimeFormatter.ofPattern("dd.MM.");
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
@@ -475,13 +476,14 @@ public class DailyReportService {
                 .query((row, index) -> {
                     Instant started = instant(row, "started_at");
                     Instant finished = instant(row, "finished_at");
-                    String begin = started == null ? "" : "Beginn " + moment(started);
+                    String end = MOMENT_SECONDS.format(local(finished));
+                    String begin = started == null ? "" : "Beginn " + MOMENT_SECONDS.format(local(started));
                     if (!"done".equals(row.getString("status"))) {
-                        return moment(finished) + ", fehlgeschlagen: " + row.getString("error")
+                        return end + ", fehlgeschlagen: " + row.getString("error")
                                 + (begin.isEmpty() ? "" : " (" + begin + ")");
                     }
                     String duration = BackupRun.durationText(started, finished);
-                    return moment(finished) + ", erfolgreich, " + size(row.getLong("size"))
+                    return end + ", erfolgreich, " + size(row.getLong("size"))
                             + (begin.isEmpty() ? "" : ", " + begin)
                             + (duration.isEmpty() ? "" : ", Dauer " + duration);
                 })

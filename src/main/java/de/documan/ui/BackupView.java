@@ -106,7 +106,7 @@ public class BackupView extends Div {
         ZonedDateTime next = config.enabled() ? backup.nextRun(config) : null;
         List<Archive> archives = backup.listArchives();
         status.add(new Html("<div class=\"stats three\">"
-                + stat("Letzte Sicherung", last != null ? fmt.shortDateTime(last.finishedAt()) : "Keine",
+                + stat("Letzte Sicherung", last != null ? fmt.shortDateTimeSeconds(last.finishedAt()) : "Keine",
                         last != null ? last.documents() + " Dokument(e), " + fmt.size(last.size()) : "Noch nichts gesichert", "",
                         last != null ? beginAndDuration(last) : "")
                 + stat("Nächste Sicherung", next != null ? fmt.shortDateTime(next) : "Aus",
@@ -151,9 +151,9 @@ public class BackupView extends Div {
             Grid<BackupRun> grid = new Grid<>();
             grid.addThemeVariants(GridVariant.LUMO_NO_BORDER, GridVariant.LUMO_WRAP_CELL_CONTENT);
             grid.setAllRowsVisible(true);
-            grid.addColumn(run -> run.startedAt() != null ? fmt.dateTime(run.startedAt()) : "–").setHeader("Beginn")
+            grid.addColumn(run -> run.startedAt() != null ? fmt.dateTimeSeconds(run.startedAt()) : "–").setHeader("Beginn")
                     .setAutoWidth(true).setFlexGrow(0);
-            grid.addColumn(run -> run.finishedAt() != null ? fmt.dateTime(run.finishedAt()) : "–").setHeader("Ende")
+            grid.addColumn(run -> run.finishedAt() != null ? fmt.dateTimeSeconds(run.finishedAt()) : "–").setHeader("Ende")
                     .setAutoWidth(true).setFlexGrow(0);
             grid.addColumn(run -> run.duration().isEmpty() ? "–" : run.duration()).setHeader("Dauer")
                     .setAutoWidth(true).setFlexGrow(0);
@@ -161,7 +161,7 @@ public class BackupView extends Div {
             grid.addComponentColumn(run -> run.isFailed() ? Ui.span("state-bad", run.status().label())
                     : new com.vaadin.flow.component.html.Span(run.status().label())).setHeader("Status")
                     .setAutoWidth(true).setFlexGrow(0);
-            grid.addColumn(BackupRun::detail).setHeader("Details").setWidth("12em").setFlexGrow(1);
+            grid.addColumn(BackupRun::detail).setHeader("Details").setWidth("8em").setFlexGrow(1);
             grid.setItems(history);
             section.add(Ui.div("section-head", new H2("Verlauf")), grid);
             status.add(section);
@@ -178,7 +178,7 @@ public class BackupView extends Div {
             return "";
         }
         String duration = run.duration();
-        return "Beginn " + fmt.shortDateTime(run.startedAt()) + (duration.isEmpty() ? "" : ", Dauer " + duration);
+        return "Beginn " + fmt.shortDateTimeSeconds(run.startedAt()) + (duration.isEmpty() ? "" : ", Dauer " + duration);
     }
 
     private static String stat(String label, String value, String note, String noteClass) {
